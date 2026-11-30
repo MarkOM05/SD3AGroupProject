@@ -28,7 +28,10 @@ class Property(PropertySpec):
     askingPrice: int = Field(gt=0)
 
 class ApplicationForm(BaseModel):     # borrowerId comes from the login token
-    loanType: Literal["Mortgage", "HELOC"]
+    #loanType: Literal["Mortgage", "HELOC"]
+    adults:int = Field(ge=0)
+    children:int = Field(ge=0)
+    isFirstTime: bool = Field(ge=False)
     income: int = Field(gt=0)
     debts: int = Field(ge=0)
     deposit: int = Field(ge=0)
