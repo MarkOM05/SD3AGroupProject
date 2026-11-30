@@ -74,15 +74,15 @@ APPROVABLE = {"Applied", Status.submitted.value, Status.ai_deliberated.value}
 
 @app.post("/applications/{app_id}/approve")
 def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header(None)):
-    # 1. Only a logged-in underwriter may approve
+    # Only a logged-in underwriter may approve
     underwriter_id = store.require_role(authorization, "underwriter")
 
-    # 2. Load the application and mark it "Approving" in one step,
-    #    so a double-click can't mint two loan notes
+    # Load the application and mark it "Approving" in one step,
+    # so a double click can't mint two loan notes
     ref = store.db.collection("applications").document(app_id)
     application = store.claim(store.db.transaction(), ref, APPROVABLE, Status.approving.value)
 
-    # 3. The audit record: everything this decision was based on
+    # The audit record: everything this decision was based on
     audit_record = {
         "applicationId": app_id,
         "borrowerId": application["borrowerId"],
@@ -100,14 +100,14 @@ def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header
     }
     audit_json = json.dumps(audit_record, sort_keys=True)
 
-    # 4. Write to the blockchain
+    # Write to the blockchain
     try:
         result = chain.approve_loan(audit_json)
     except Exception as error:
         ref.update({"status": application["status"]})  # put the old status back
         raise HTTPException(status_code=502, detail=f"Blockchain error: {error}")
 
-    # 5. Save the results, including the exact text we hashed (needed to verify later)
+    # Save the results, including the exact text we hashed (needed to verify later)
     ref.update({
         "status": Status.approved.value,
         "aprBps": round(body.aprPercent * 100),
