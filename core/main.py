@@ -8,6 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 import chain
 import store
 from store import SERVER_TIMESTAMP, db, require_role
+from affordibility import check_affordability
+from affordibility_agent import run_affordability_agent
 
 import stripe
 
@@ -48,10 +50,17 @@ def health():
 @app.post("/applications", status_code=201)
 def create_application(form: ApplicationForm, authorization: Optional[str] = Header(None)):
     borrower_id = require_role(authorization, "borrower")
+
+    try:
+        broker_id = store.get_or_assign_broker(borrower_id)
+    except store.NoBrokersAvailable:
+        raise HTTPException(status_code=503, detail="No brokers available")
+
     _, ref = db.collection("applications").add({
         **form.model_dump(),
         "borrowerId": borrower_id,
-        "status": "submitted",
+        "assignedBrokerId": broker_id,
+        "status": "Submitted",
         "createdAt": SERVER_TIMESTAMP,
     })
     return {"applicationId": ref.id}
@@ -65,15 +74,15 @@ APPROVABLE = {"Applied", Status.submitted.value, Status.ai_deliberated.value}
 
 @app.post("/applications/{app_id}/approve")
 def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header(None)):
-    # 1. Only a logged-in underwriter may approve
+    # Only a logged-in underwriter may approve
     underwriter_id = store.require_role(authorization, "underwriter")
 
-    # 2. Load the application and mark it "Approving" in one step,
-    #    so a double-click can't mint two loan notes
+    # Load the application and mark it "Approving" in one step,
+    # so a double click can't mint two loan notes
     ref = store.db.collection("applications").document(app_id)
     application = store.claim(store.db.transaction(), ref, APPROVABLE, Status.approving.value)
 
-    # 3. The audit record: everything this decision was based on
+    # The audit record: everything this decision was based on
     audit_record = {
         "applicationId": app_id,
         "borrowerId": application["borrowerId"],
@@ -82,23 +91,23 @@ def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header
         "income": application["income"],
         "debts": application["debts"],
         "deposit": application["deposit"],
-        "property": application["property"],
         "valuation": application.get("mlValuation"),
-        "principal": application["property"]["askingPrice"] - application["deposit"],
+        "property": "house",
+        "principal": application["propertyValue"] - application["deposit"],
         "termMonths": application["termYears"] * 12,
         "aprPercent": body.aprPercent,
         "creditMemo": body.creditMemo,
     }
     audit_json = json.dumps(audit_record, sort_keys=True)
 
-    # 4. Write to the blockchain
+    # Write to the blockchain
     try:
         result = chain.approve_loan(audit_json)
     except Exception as error:
         ref.update({"status": application["status"]})  # put the old status back
         raise HTTPException(status_code=502, detail=f"Blockchain error: {error}")
 
-    # 5. Save the results, including the exact text we hashed (needed to verify later)
+    # Save the results, including the exact text we hashed (needed to verify later)
     ref.update({
         "status": Status.approved.value,
         "aprBps": round(body.aprPercent * 100),
@@ -128,21 +137,34 @@ def verify(app_id: str):
 
 
 # ---------- calculators / models ----------
+
+@app.post("/affordability-estimate")
+def affordability_estimate(body: AffordabilityIn):
+    result = check_affordability(**body.model_dump())
+
+    if result["decision"] == "PASS":
+        return {"decision": "PASS"}
+
+    failed = [r for r in result["reasons"] if r.startswith("FAIL")]
+    return {"decision": "FAIL", "reasons": failed}
+
 @app.post("/affordability")
 def affordability(body: AffordabilityIn, authorization: Optional[str] = Header(None)):
-    # TODO: run the LangGraph affordability agent
-    return {
-        "affordable": True,
-        "figures": {
-            "netMonthlyIncome": 5200,
-            "repaymentBase": 1530,
-            "repaymentStressed": 1890,
-            "surplus": 2410,
-            "loanToIncome": 3.8,
-        },
-        "reasons": ["Loan is within the borrowing cap", "Surplus is positive at the stressed rate"],
-        "toolTrace": [{"tool": "calc_repayment", "input": {"rate": 4.0}, "output": {"monthly": 1530}}],
-    }
+    # the decision and figures come straight from the calculation, not the LLM
+    result = check_affordability(income=body.income, debts=body.debts, deposit=body.deposit,
+                                 propertyValue=body.propertyValue, termYears=body.termYears)
+
+    try:
+        explanation = run_affordability_agent(income=body.income, debts=body.debts,
+                                              deposit=body.deposit,
+                                              property_value=body.propertyValue,
+                                              term_years=body.termYears)
+    except Exception as e:
+        # still return the calculation if the LLM call fails
+        explanation = None
+        result["explanation_error"] = str(e)
+
+    return {**result, "explanation": explanation}
 
 # ---------- Later sprints (not implemented yet) ----------
 

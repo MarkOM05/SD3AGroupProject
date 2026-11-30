@@ -66,7 +66,6 @@ def put(ref, model, data):
         print(f"  note: {ref.path} has fields not in {model.__name__}: {unknown}")
     ref.set(data)
 
-
 # ---------------------------------------------------------------------------
 # 1. Auth users + custom role claims + users/{uid} documents
 # ---------------------------------------------------------------------------
