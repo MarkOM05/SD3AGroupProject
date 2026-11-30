@@ -3,19 +3,13 @@ package com.example.bank
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
-import android.se.omapi.Session
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,10 +32,10 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.bank.ui.theme.BankTheme
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.firestore.FirebaseFirestore
 import com.stripe.android.PaymentConfiguration
 import com.stripe.android.paymentsheet.PaymentSheet
@@ -55,11 +49,11 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.Response
-import retrofit2.http.Header
 import java.util.concurrent.TimeUnit
 
 // =============================================================================
@@ -71,7 +65,20 @@ object SessionState {
 }
 
 // =============================================================================
-//  API models — names match the live OpenAPI spec exactly
+//  Navigation Routes
+// =============================================================================
+sealed class Screen(val route: String, val label: String, val icon: ImageVector) {
+    object Dashboard : Screen("dashboard", "Dashboard", Icons.Default.Home)
+    object Affordability : Screen("affordability", "Affordability & Loan", Icons.Default.Calculate)
+    object PropertyChecker : Screen("property_checker", "Property Checker", Icons.Default.Home)
+    object LoanStatus : Screen("status", "AL-AI Status", Icons.Default.Info)
+    object Contact : Screen("contact", "Broker Contact", Icons.Default.Person)
+    object Payments : Screen("payments", "Payments", Icons.Default.Payment)
+    object Support : Screen("support", "Support & Reviews", Icons.Default.SupportAgent)
+}
+
+// =============================================================================
+//  API models
 // =============================================================================
 data class PropertyPayload(
     val county: String,
@@ -99,6 +106,8 @@ data class PropertySpec(
     val berRating: String
 )
 
+data class ValuationResponse(val estimatedValue: Double)
+
 data class AffordabilityIn(
     val income: Int,
     val debts: Int,
@@ -115,7 +124,7 @@ data class CreatePaymentIntentRequest(val applicationId: String, val purpose: St
 data class CreatePaymentIntentResponse(val clientSecret: String)
 
 // =============================================================================
-//  Bank API — matches https://sd3agroupproject.onrender.com/docs
+//  Bank API
 // =============================================================================
 interface BankApi {
     @GET("/health")
@@ -128,8 +137,7 @@ interface BankApi {
     ): Response<Unit>
 
     @POST("/valuation")
-    suspend fun valuation(@Body spec: PropertySpec): String
-
+    suspend fun valuation(@Body spec: PropertySpec): ValuationResponse
     @POST("/affordability")
     suspend fun affordability(@Body input: AffordabilityIn): String
 
@@ -159,7 +167,7 @@ interface BankApi {
 }
 
 // =============================================================================
-//  Retrofit client with Firebase auth + long timeout (Render cold starts)
+//  Retrofit client
 // =============================================================================
 object RetrofitClient {
     private const val BASE_URL = "https://sd3agroupproject.onrender.com/"
@@ -203,7 +211,7 @@ object RetrofitClient {
 }
 
 // =============================================================================
-//  Local-only model for the Loan Status screen
+//  Local model for Loan Status
 // =============================================================================
 data class LoanStatusView(
     val applicationId: String,
@@ -216,7 +224,7 @@ data class LoanStatusView(
 )
 
 // =============================================================================
-//  Activity
+//  Activity & Theme state
 // =============================================================================
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -233,8 +241,18 @@ class MainActivity : ComponentActivity() {
 var isDarkMode by mutableStateOf(false)
 
 // =============================================================================
-//  Root navigation
+//  Context Helper for Stripe
 // =============================================================================
+fun Context.findActivity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+// =============================================================================
+//  Root Navigation & Scaffold
+// =============================================================================
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainApp() {
     val navController = rememberNavController()
@@ -244,57 +262,80 @@ fun MainApp() {
     val primaryColor = if (isDarkMode) Color(0xFFFFD100) else Color(0xFF003366)
     val cardColor = if (isDarkMode) Color(0xFF1E1E1E) else Color(0xFFFFFFFF)
 
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val isAuthScreen = currentRoute == "login" || currentRoute == "signup"
+    val isDashboard = currentRoute == Screen.Dashboard.route
+
     MaterialTheme(
         colorScheme = if (isDarkMode) darkColorScheme() else lightColorScheme()
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = backgroundColor
+            containerColor = backgroundColor,
+            topBar = {
+                if (!isAuthScreen) {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = if (isDashboard) "Dashboard" else "AL Agentic Lender",
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        navigationIcon = {
+                            if (!isDashboard) {
+                                IconButton(onClick = {
+                                    navController.navigate(Screen.Dashboard.route) {
+                                        popUpTo(Screen.Dashboard.route) { inclusive = true }
+                                    }
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowBack,
+                                        contentDescription = "Back to Dashboard",
+                                        tint = if (isDarkMode) Color.Black else Color.White
+                                    )
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = primaryColor,
+                            titleContentColor = if (isDarkMode) Color.Black else Color.White
+                        ),
+                        actions = {
+                            IconButton(onClick = { isDarkMode = !isDarkMode }) {
+                                Icon(
+                                    imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                    contentDescription = "Toggle Theme",
+                                    tint = if (isDarkMode) Color.Black else Color.White
+                                )
+                            }
+                        }
+                    )
+                }
+            }
         ) { innerPadding ->
             NavHost(
                 navController = navController,
                 startDestination = "login",
                 modifier = Modifier.padding(innerPadding)
             ) {
-                composable("login") {
-                    LoginScreen(navController, textColor, primaryColor)
-                }
-                composable("dashboard") {
-                    DashboardScreen(navController, textColor, primaryColor, cardColor)
-                }
-                composable("affordability") {
-                    Affordability(navController, "Affordability & Loan Application", textColor, primaryColor, cardColor)
-                }
-                composable("property_checker") {
-                    FairPriceCheckerScreen(navController, textColor, primaryColor, cardColor)
-                }
-                composable("status") {
-                    LoanStatusScreen(navController, textColor, primaryColor, cardColor)
-                }
-                composable("contact") {
-                    PlaceholderScreen(navController, "Broker / Official Contact", textColor, primaryColor)
-                }
-                composable("payments") {
-                    PaymentsScreen(navController, textColor, primaryColor, cardColor)
-                }
-                composable("support") {
-                    PlaceholderScreen(navController, "Support & Reviews", textColor, primaryColor)
-                }
+                composable("login") { LoginScreen(navController, textColor, primaryColor) }
+                composable("signup") { SignupScreen(navController, textColor, primaryColor) }
+                composable(Screen.Dashboard.route) { DashboardScreen(navController, textColor, primaryColor, cardColor) }
+                composable(Screen.Affordability.route) { Affordability(navController, "Affordability & Loan", textColor, primaryColor, cardColor) }
+                composable(Screen.PropertyChecker.route) { FairPriceCheckerScreen(navController, textColor, primaryColor, cardColor) }
+                composable(Screen.LoanStatus.route) { LoanStatusScreen(navController, textColor, primaryColor, cardColor) }
+                composable(Screen.Payments.route) { PaymentsScreen(navController, textColor, primaryColor, cardColor) }
+                composable(Screen.Contact.route) { PlaceholderScreen(navController, "Broker / Official Contact", textColor, primaryColor) }
+                composable(Screen.Support.route) { PlaceholderScreen(navController, "Support & Reviews", textColor, primaryColor) }
             }
         }
     }
 }
 
 // =============================================================================
-//  Dashboard
+//  Dashboard (Grid of Buttons)
 // =============================================================================
-data class DashboardItem(
-    val id: Int,
-    val label: String,
-    val route: String,
-    val icon: ImageVector
-)
-
 @Composable
 fun DashboardScreen(
     navController: NavController,
@@ -303,46 +344,58 @@ fun DashboardScreen(
     cardColor: Color
 ) {
     val items = listOf(
-        DashboardItem(1, "Affordability & Loan", "affordability", Icons.Default.Calculate),
-        DashboardItem(2, "Property Checker", "property_checker", Icons.Default.Home),
-        DashboardItem(3, "AL-AI Status", "status", Icons.Default.Info),
-        DashboardItem(4, "Broker Contact", "contact", Icons.Default.Person),
-        DashboardItem(5, "Payments", "payments", Icons.Default.Payment),
-        DashboardItem(6, "Support & Reviews", "support", Icons.Default.SupportAgent),
+        Screen.Affordability,
+        Screen.PropertyChecker,
+        Screen.LoanStatus,
+        Screen.Contact,
+        Screen.Payments,
+        Screen.Support
     )
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Dashboard", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
-            IconButton(onClick = { isDarkMode = !isDarkMode }) {
-                Icon(
-                    imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    contentDescription = "Toggle Theme",
-                    tint = primaryColor
-                )
-            }
-        }
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = "Welcome Back",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor
+        )
+        Text(
+            text = "What would you like to do today?",
+            fontSize = 16.sp,
+            color = Color.Gray
+        )
+
         Spacer(Modifier.height(16.dp))
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(items, key = { it.id }) { item ->
+
+        items.forEach { screen ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .clickable { navController.navigate(screen.route) },
+                colors = CardDefaults.cardColors(containerColor = cardColor),
+                elevation = CardDefaults.cardElevation(4.dp)
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { navController.navigate(item.route) }
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(item.icon, contentDescription = null, tint = textColor, modifier = Modifier.size(24.dp))
+                    Icon(
+                        imageVector = screen.icon,
+                        contentDescription = screen.label,
+                        tint = primaryColor,
+                        modifier = Modifier.size(32.dp)
+                    )
                     Spacer(Modifier.width(16.dp))
-                    Text(item.label, fontSize = 16.sp, color = textColor)
+                    Text(
+                        text = screen.label,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textColor
+                    )
                 }
             }
         }
@@ -361,7 +414,6 @@ fun LoginScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var isLoading by remember { mutableStateOf(false) }
 
     Column(
@@ -369,16 +421,6 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconButton(onClick = { isDarkMode = !isDarkMode }) {
-                Icon(
-                    imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    contentDescription = "Toggle Theme",
-                    tint = primaryColor
-                )
-            }
-        }
-
         Icon(
             imageVector = Icons.Default.AccountBalance,
             contentDescription = "Bank Logo",
@@ -418,7 +460,7 @@ fun LoginScreen(
                         isLoading = false
                         SessionState.currentUserId = result.user?.uid
                         Toast.makeText(context, "Login successful", Toast.LENGTH_SHORT).show()
-                        navController.navigate("dashboard") {
+                        navController.navigate(Screen.Dashboard.route) {
                             popUpTo("login") { inclusive = true }
                         }
                     }
@@ -435,11 +477,132 @@ fun LoginScreen(
                 modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
             ) else Text("Login")
         }
+        Spacer(Modifier.height(16.dp))
+
+        OutlinedButton(
+            onClick = { navController.navigate("signup") },
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+            Text("Sign up", color = primaryColor)
+        }
     }
 }
 
 // =============================================================================
-//  Affordability — calls /affordability (string response, displayed as-is)
+//  Sign Up
+// =============================================================================
+@Composable
+fun SignupScreen(
+    navController: NavController,
+    textColor: Color,
+    primaryColor: Color
+) {
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    var isLoading by remember { mutableStateOf(false) }
+
+    val auth = FirebaseAuth.getInstance()
+    val db = FirebaseFirestore.getInstance()
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(Modifier.height(24.dp))
+        Icon(
+            imageVector = Icons.Default.AccountBalance,
+            contentDescription = "Bank Logo",
+            tint = primaryColor,
+            modifier = Modifier.size(64.dp)
+        )
+        Spacer(Modifier.height(16.dp))
+        Text("Create Account", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Spacer(Modifier.height(32.dp))
+
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Full Name") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it },
+            label = { Text("Email") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("Password (min 6 chars)") },
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(24.dp))
+
+        Button(
+            onClick = {
+                if (email.isBlank() || password.isBlank() || name.isBlank()) {
+                    Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
+                    return@Button
+                }
+                isLoading = true
+
+                auth.createUserWithEmailAndPassword(email.trim(), password)
+                    .addOnSuccessListener { result ->
+                        val uid = result.user?.uid
+                        if (uid != null) {
+                            val userData = hashMapOf(
+                                "name" to name,
+                                "email" to email.trim(),
+                                "role" to "borrower",
+                                "createdAt" to com.google.firebase.Timestamp.now(),
+                                "assignedBrokerId" to null
+                            )
+                            db.collection("users").document(uid).set(userData)
+                                .addOnSuccessListener {
+                                    isLoading = false
+                                    SessionState.currentUserId = uid
+                                    Toast.makeText(context, "Account created!", Toast.LENGTH_SHORT).show()
+                                    navController.navigate(Screen.Dashboard.route) {
+                                        popUpTo("login") { inclusive = true }
+                                    }
+                                }
+                                .addOnFailureListener { e ->
+                                    isLoading = false
+                                    Toast.makeText(context, "Database error: ${e.message}", Toast.LENGTH_LONG).show()
+                                }
+                        }
+                    }
+                    .addOnFailureListener { e ->
+                        isLoading = false
+                        Toast.makeText(context, "Signup failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            enabled = !isLoading
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+            } else {
+                Text("Sign Up")
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        TextButton(onClick = { navController.popBackStack() }) {
+            Text("Already have an account? Log in", color = primaryColor)
+        }
+    }
+}
+
+// =============================================================================
+//  Affordability
 // =============================================================================
 @Composable
 fun Affordability(
@@ -450,10 +613,14 @@ fun Affordability(
     cardColor: Color
 ) {
     var income by remember { mutableStateOf("") }
-    var debt by remember { mutableStateOf("") }
+    var monthlyDebt by remember { mutableStateOf("") }
     var deposit by remember { mutableStateOf("") }
     var propertyValue by remember { mutableStateOf("") }
     var term by remember { mutableStateOf("30") }
+
+    var isFirstTimeBuyer by remember { mutableStateOf(true) }
+    var numAdults by remember { mutableStateOf("1") }
+    var numChildren by remember { mutableStateOf("0") }
 
     var isLoading by remember { mutableStateOf(false) }
     var responseText by remember { mutableStateOf<String?>(null) }
@@ -463,43 +630,59 @@ fun Affordability(
     val scope = rememberCoroutineScope()
 
     val incomeInt = income.toIntOrNull()
-    val debtInt = debt.toIntOrNull() ?: 0
+    val debtInt = monthlyDebt.toIntOrNull() ?: 0
     val depositInt = deposit.toIntOrNull()
     val propertyValueInt = propertyValue.toIntOrNull()
     val termInt = term.toIntOrNull() ?: 30
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState())
+        modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = textColor)
-            IconButton(onClick = { isDarkMode = !isDarkMode }) {
-                Icon(
-                    imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    contentDescription = "Toggle Theme",
-                    tint = primaryColor
-                )
-            }
-        }
         Spacer(Modifier.height(16.dp))
+        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Spacer(Modifier.height(16.dp))
+
+        // --- HOUSEHOLD DETAILS ---
+        Text("Household Details", fontWeight = FontWeight.Bold, color = primaryColor)
+        Spacer(Modifier.height(8.dp))
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = numAdults, onValueChange = { numAdults = it },
+                label = { Text("Adults") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = numChildren, onValueChange = { numChildren = it },
+                label = { Text("Children") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = isFirstTimeBuyer, onCheckedChange = { isFirstTimeBuyer = it })
+            Text("First-Time Buyer", color = textColor)
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // --- FINANCIALS ---
+        Text("Financials", fontWeight = FontWeight.Bold, color = primaryColor)
+        Spacer(Modifier.height(8.dp))
 
         OutlinedTextField(
             value = income, onValueChange = { income = it },
-            label = { Text("Annual Income (€)") },
+            label = { Text("Net Monthly Income (€)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
-            value = debt, onValueChange = { debt = it },
-            label = { Text("Existing Debts (€)") },
+            value = monthlyDebt, onValueChange = { monthlyDebt = it },
+            label = { Text("Monthly Debts (€)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
@@ -520,7 +703,7 @@ fun Affordability(
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = term, onValueChange = { term = it },
-            label = { Text("Mortgage Term (Years, 5–35)") },
+            label = { Text("Mortgage Term (Years)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
@@ -532,120 +715,82 @@ fun Affordability(
             Spacer(Modifier.height(8.dp))
         }
 
-        if (isLoading) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = primaryColor)
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-
-        responseText?.let { raw ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = cardColor),
-                elevation = CardDefaults.cardElevation(4.dp)
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Affordability Result", fontWeight = FontWeight.Bold, color = textColor)
-                    Spacer(Modifier.height(8.dp))
-                    Text(raw, color = primaryColor)
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-
         Button(
             onClick = {
-                if (incomeInt == null || incomeInt <= 0 ||
-                    depositInt == null || depositInt < 0 ||
-                    propertyValueInt == null || propertyValueInt <= 0
-                ) {
-                    errorMsg = "Please fill income, deposit and property value with positive numbers"
+                val incomeInt = income.toIntOrNull()
+                val debtInt = monthlyDebt.toIntOrNull() ?: 0
+                val depositInt = deposit.toIntOrNull()
+                val propValInt = propertyValue.toIntOrNull()
+                val termInt = term.toIntOrNull() ?: 30
+                val adultsInt = numAdults.toIntOrNull() ?: 1
+                val childrenInt = numChildren.toIntOrNull() ?: 0
+
+                if (incomeInt == null || depositInt == null || propValInt == null) {
+                    errorMsg = "Please fill all financial fields correctly."
                     return@Button
                 }
-                if (termInt !in 5..35) {
-                    errorMsg = "Term must be between 5 and 35 years"
-                    return@Button
-                }
+
                 errorMsg = null
                 scope.launch {
                     isLoading = true
                     try {
-                        val input = AffordabilityIn(
+                        // 1. Check Affordability (API matches this data model perfectly)
+                        val affordInput = AffordabilityIn(
                             income = incomeInt,
                             debts = debtInt,
                             deposit = depositInt,
-                            propertyValue = propertyValueInt,
+                            propertyValue = propValInt,
                             termYears = termInt
                         )
-                        responseText = RetrofitClient.api.affordability(input)
-                    } catch (e: Exception) {
-                        errorMsg = "API error: ${e.message}"
-                    } finally {
-                        isLoading = false
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
-            enabled = !isLoading
-        ) {
-            Text("Check Affordability")
-        }
+                        val affordRes = RetrofitClient.api.affordability(affordInput)
+                        responseText = affordRes
 
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = {
-                // Submit a full application using the same figures
-                if (incomeInt == null || incomeInt <= 0 ||
-                    depositInt == null || depositInt < 0 ||
-                    propertyValueInt == null || propertyValueInt <= 0
-                ) {
-                    errorMsg = "Fill the form before submitting the application"
-                    return@OutlinedButton
-                }
-                scope.launch {
-                    isLoading = true
-                    try {
+                        // 2. Submit Application
                         val form = ApplicationForm(
                             loanType = "Mortgage",
                             income = incomeInt,
                             debts = debtInt,
                             deposit = depositInt,
                             termYears = termInt.coerceIn(1, 40),
-                            propertyValue = propertyValueInt
-                        )
+                            propertyValue = propValInt)
+
                         val token = FirebaseAuth.getInstance().currentUser!!.getIdToken(false).await().token
                         val res = RetrofitClient.api.createApplication("Bearer $token", form)
+
                         if (res.isSuccessful) {
                             Toast.makeText(context, "Application submitted", Toast.LENGTH_LONG).show()
                         } else {
                             errorMsg = "Submit failed (${res.code()}): ${res.errorBody()?.string()}"
                         }
                     } catch (e: Exception) {
-                        errorMsg = "Submit failed: ${e.message}"
+                        errorMsg = "Error: ${e.message}"
                     } finally {
                         isLoading = false
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+            enabled = !isLoading
         ) {
-            Text("Submit Full Application", color = textColor)
+            if (isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+            else Text("Submit Application")
         }
 
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = { navController.navigate("dashboard") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Back to Dashboard", color = textColor)
+        responseText?.let { raw ->
+            Spacer(Modifier.height(16.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Affordability Result", fontWeight = FontWeight.Bold, color = textColor)
+                    Text(raw, color = primaryColor)
+                }
+            }
         }
     }
 }
 
 // =============================================================================
-//  Fair Price Checker — calls /valuation, builds comparison client-side
+//  Fair Price Checker
 // =============================================================================
 private val BER_VALUES = listOf("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "E1", "E2", "F", "G")
 private val PROPERTY_TYPES = listOf("Semi-D", "Detached", "Terraced", "Apartment", "Bungalow", "Duplex")
@@ -658,11 +803,11 @@ fun FairPriceCheckerScreen(
     primaryColor: Color,
     cardColor: Color
 ) {
-    var county by remember { mutableStateOf("Dublin") }
+    var county by remember { mutableStateOf(COUNTIES.first()) }
     var sizeSqm by remember { mutableStateOf("") }
     var bedrooms by remember { mutableStateOf("") }
-    var propertyType by remember { mutableStateOf("Semi-D") }
-    var ber by remember { mutableStateOf("B2") }
+    var propertyType by remember { mutableStateOf(PROPERTY_TYPES.first()) }
+    var ber by remember { mutableStateOf(BER_VALUES.first()) }
     var askingPrice by remember { mutableStateOf("") }
 
     var isLoading by remember { mutableStateOf(false) }
@@ -675,35 +820,21 @@ fun FairPriceCheckerScreen(
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Fair Price Checker", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = textColor)
-            IconButton(onClick = { isDarkMode = !isDarkMode }) {
-                Icon(
-                    imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    contentDescription = "Toggle Theme",
-                    tint = primaryColor
-                )
-            }
-        }
+        Spacer(Modifier.height(16.dp))
+        Text("Fair Price Checker", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
         Spacer(Modifier.height(16.dp))
 
-        OutlinedTextField(
-            value = county, onValueChange = { county = it },
-            label = { Text("County (e.g. Dublin)") },
-            modifier = Modifier.fillMaxWidth()
+        // 1. COUNTY DROPDOWN
+        CustomDropdown(
+            label = "County",
+            selectedOption = county,
+            options = COUNTIES,
+            onOptionSelected = { county = it },
+            textColor = textColor
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = sizeSqm, onValueChange = { sizeSqm = it },
-            label = { Text("Floor area (m²)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
+
+        // 2. FLOOR AREA (Number Keyboard)
         OutlinedTextField(
             value = sizeSqm, onValueChange = { sizeSqm = it },
             label = { Text("Floor area (m²)") },
@@ -711,6 +842,8 @@ fun FairPriceCheckerScreen(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
+
+        // 3. BEDROOMS (Number Keyboard)
         OutlinedTextField(
             value = bedrooms, onValueChange = { bedrooms = it },
             label = { Text("Bedrooms") },
@@ -718,18 +851,28 @@ fun FairPriceCheckerScreen(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = propertyType, onValueChange = { propertyType = it },
-            label = { Text("Property type (${PROPERTY_TYPES.joinToString("/")})") },
-            modifier = Modifier.fillMaxWidth()
+
+        // 4. PROPERTY TYPE DROPDOWN
+        CustomDropdown(
+            label = "Property Type",
+            selectedOption = propertyType,
+            options = PROPERTY_TYPES,
+            onOptionSelected = { propertyType = it },
+            textColor = textColor
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = ber, onValueChange = { ber = it },
-            label = { Text("BER rating (A1..G)") },
-            modifier = Modifier.fillMaxWidth()
+
+        // 5. BER RATING DROPDOWN
+        CustomDropdown(
+            label = "BER Rating",
+            selectedOption = ber,
+            options = BER_VALUES,
+            onOptionSelected = { ber = it },
+            textColor = textColor
         )
         Spacer(Modifier.height(8.dp))
+
+        // 6. ASKING PRICE (Number Keyboard)
         OutlinedTextField(
             value = askingPrice, onValueChange = { askingPrice = it },
             label = { Text("Asking price (€)") },
@@ -745,17 +888,14 @@ fun FairPriceCheckerScreen(
 
         Button(
             onClick = {
-                // On-device validation
                 val sizeVal = sizeSqm.toIntOrNull()
                 val bedVal = bedrooms.toIntOrNull()
                 val askVal = askingPrice.toIntOrNull()
+
                 when {
                     sizeVal == null || sizeVal <= 0 -> { errorMsg = "Floor area must be a positive number"; return@Button }
                     bedVal == null || bedVal < 0 -> { errorMsg = "Bedrooms must be 0 or more"; return@Button }
                     askVal == null || askVal <= 0 -> { errorMsg = "Asking price must be a positive number"; return@Button }
-                    county.isBlank() -> { errorMsg = "County is required"; return@Button }
-                    propertyType.isBlank() -> { errorMsg = "Property type is required"; return@Button }
-                    ber !in BER_VALUES -> { errorMsg = "BER must be one of ${BER_VALUES.joinToString(", ")}"; return@Button }
                 }
                 errorMsg = null
                 scope.launch {
@@ -769,15 +909,8 @@ fun FairPriceCheckerScreen(
                             type = propertyType,
                             berRating = ber
                         )
-                        val raw = RetrofitClient.api.valuation(spec)
-                        // Response is a bare JSON string; strip any quotes/currency
-                        val cleaned = raw.replace(Regex("[^0-9.]"), "")
-                        val parsed = cleaned.toDoubleOrNull()
-                        if (parsed == null) {
-                            errorMsg = "Could not parse valuation response: $raw"
-                        } else {
-                            estimate = parsed
-                        }
+                        val response = RetrofitClient.api.valuation(spec)
+                        estimate = response.estimatedValue
                     } catch (e: Exception) {
                         errorMsg = "Valuation failed: ${e.message}"
                     } finally {
@@ -829,20 +962,12 @@ fun FairPriceCheckerScreen(
                 }
             }
         }
-
-        Spacer(Modifier.height(16.dp))
-        OutlinedButton(
-            onClick = { navController.navigate("dashboard") },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Back to Dashboard", color = textColor) }
     }
 }
 
 // =============================================================================
-//  Payments — Stripe PaymentSheet
+//  Payments
 // =============================================================================
-private const val PAYMENT_PURPOSE = "appraisal_fee" // must match a key in PRICES on the backend
-
 @Composable
 fun PaymentsScreen(
     navController: NavController,
@@ -853,152 +978,138 @@ fun PaymentsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val applicationId = SessionState.currentApplicationId
-    var amountCents by remember { mutableStateOf(15000) } // display only; server sets the real price
-    var status by remember { mutableStateOf("Not paid") }
-    var isPaying by remember { mutableStateOf(false) }
+    var pendingPayments by remember { mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    // Listen to Firestore so status reflects what the webhook actually wrote
     val uid = FirebaseAuth.getInstance().currentUser?.uid
-    DisposableEffect(applicationId, uid) {
-        if (applicationId == null || uid == null) return@DisposableEffect onDispose { }
+
+    DisposableEffect(uid) {
+        if (uid == null) {
+            isLoading = false
+            errorMsg = "Not logged in"
+            return@DisposableEffect onDispose { }
+        }
+
         val registration = FirebaseFirestore.getInstance()
             .collection("payments")
-            .whereEqualTo("userId", uid)               // needed for the security rule to allow the read
-            .whereEqualTo("applicationId", applicationId)
-            .whereEqualTo("purpose", PAYMENT_PURPOSE)
-            .addSnapshotListener { snapshot, _ ->
-                val docs = snapshot?.documents.orEmpty()
-                status = when {
-                    docs.any { it.getString("status") == "succeeded" } -> "Paid"
-                    docs.any { it.getString("status") == "pending" } && isPaying -> "Processing…"
-                    else -> if (status == "Processing…") status else "Not paid"
+            .whereEqualTo("userId", uid)
+            .whereEqualTo("status", "pending")
+            .addSnapshotListener { snapshot, e ->
+                isLoading = false
+                if (e != null) {
+                    errorMsg = "Error loading payments: ${e.message}"
+                    return@addSnapshotListener
                 }
-                docs.firstOrNull()?.getLong("amount")?.let { amountCents = it.toInt() }
+                pendingPayments = snapshot?.documents.orEmpty()
             }
         onDispose { registration.remove() }
     }
 
-    // Must be created during composition, not inside onClick
-    val paymentSheet = remember {
-        PaymentSheet.Builder { result ->
-            isPaying = false
-            when (result) {
-                is PaymentSheetResult.Completed -> {
-                    // Webhook will flip Firestore to "succeeded"; listener above updates to "Paid"
-                    if (status != "Paid") status = "Processing…"
-                    Toast.makeText(context, "Payment successful", Toast.LENGTH_SHORT).show()
-                }
-                is PaymentSheetResult.Canceled ->
-                    Toast.makeText(context, "Payment cancelled – stays pending", Toast.LENGTH_SHORT).show()
-                is PaymentSheetResult.Failed ->
-                    Toast.makeText(context, "Payment failed: ${result.error.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }.build()
-
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Application Fee", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = textColor)
-            IconButton(onClick = { isDarkMode = !isDarkMode }) {
-                Icon(
-                    imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    contentDescription = "Toggle Theme",
-                    tint = primaryColor
-                )
-            }
-        }
+        Spacer(Modifier.height(16.dp))
+        Text("Pending Fees", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
         Spacer(Modifier.height(24.dp))
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = cardColor)
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Application", color = textColor)
-                    Text("#${applicationId ?: "—"}", color = textColor)
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Appraisal fee", color = textColor)
-                    Text("€%.2f".format(amountCents / 100.0), color = textColor)
-                }
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Status", fontWeight = FontWeight.Bold, color = textColor)
-                    Text(
-                        status,
-                        fontWeight = FontWeight.Bold,
-                        color = if (status == "Paid") primaryColor else Color(0xFFB8860B)
-                    )
-                }
-            }
+        errorMsg?.let {
+            Text(it, color = Color.Red)
+            Spacer(Modifier.height(16.dp))
         }
 
-        Spacer(Modifier.height(24.dp))
+        if (isLoading) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = primaryColor)
+            }
+        } else if (pendingPayments.isEmpty()) {
+            Text("No pending payments! You're all caught up.", color = textColor)
+        } else {
+            pendingPayments.forEach { doc ->
+                val appId = doc.getString("applicationId") ?: "—"
+                val amount = doc.getLong("amount")?.toInt() ?: 0
+                val purpose = doc.getString("purpose") ?: "Fee"
 
-        if (status != "Paid") {
-            Button(
-                onClick = {
-                    if (isPaying || applicationId == null) return@Button
-                    isPaying = true
-                    scope.launch {
-                        try {
-                            val token = FirebaseAuth.getInstance().currentUser
-                                ?.getIdToken(false)?.await()?.token
-                                ?: throw IllegalStateException("Not logged in")
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    colors = CardDefaults.cardColors(containerColor = cardColor),
+                    elevation = CardDefaults.cardElevation(4.dp)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Application", color = textColor)
+                            Text("#$appId", color = textColor)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(purpose.replace("_", " "), color = textColor)
+                            Text("€%.2f".format(amount / 100.0), fontWeight = FontWeight.Bold, color = primaryColor)
+                        }
 
-                            val res = RetrofitClient.api.createPaymentIntent(
-                                "Bearer $token",
-                                CreatePaymentIntentRequest(applicationId, PAYMENT_PURPOSE)
-                            )
+                        Spacer(Modifier.height(16.dp))
 
-                            paymentSheet.presentWithPaymentIntent(
-                                paymentIntentClientSecret = res.clientSecret,
-                                configuration = PaymentSheet.Configuration(
-                                    merchantDisplayName = "AL Agentic Lender"
+                        Button(
+                            onClick = {
+                                val activity = context.findActivity()
+                                if (activity == null) return@Button
+
+                                PaymentConfiguration.init(
+                                    context,
+                                    "pk_test_51UUIWRCPs2UWh2CjJRtml8dddBIskb7XEL9WpJuxN1AqwqNDwRXVMFPrKrOLNgHUvoZzpkZuWCvGvU9ZFUaCqBW700umcKHdxg"
                                 )
-                            )
-                        } catch (e: Exception) {
-                            isPaying = false
-                            Toast.makeText(
-                                context,
-                                "Could not create payment: ${e.message}. Check connection.",
-                                Toast.LENGTH_LONG
-                            ).show()
+
+                                scope.launch {
+                                    try {
+                                        val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+                                            ?: return@launch
+
+                                        // 1. Call backend
+                                        val response = RetrofitClient.api.createPaymentIntent(
+                                            "Bearer $token",
+                                            CreatePaymentIntentRequest(appId, purpose)
+                                        )
+
+                                        // 2. Extract the string from the object
+                                        val clientSecret = response.clientSecret
+
+                                        // 3. Launch Stripe
+                                        val paymentSheet = PaymentSheet.Builder { result ->
+                                            when (result) {
+                                                is PaymentSheetResult.Completed -> {
+                                                    Toast.makeText(context, "Payment successful", Toast.LENGTH_SHORT).show()
+                                                }
+                                                is PaymentSheetResult.Canceled -> {
+                                                    Toast.makeText(context, "Payment cancelled", Toast.LENGTH_SHORT).show()
+                                                }
+                                                is PaymentSheetResult.Failed -> {
+                                                    Toast.makeText(context, "Payment failed: ${result.error.message}", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }.build(activity)
+
+                                        paymentSheet.presentWithPaymentIntent(
+                                            paymentIntentClientSecret = clientSecret,
+                                            configuration = PaymentSheet.Configuration("AL Agentic Lender")
+                                        )
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(40.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
+                        ) {
+                            Text("Pay €%.2f".format(amount / 100.0))
                         }
                     }
-                },
-                enabled = !isPaying && applicationId != null && status != "Processing…",
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-            ) {
-                if (isPaying) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = Color.White,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Text("Pay €%.2f".format(amountCents / 100.0))
                 }
             }
         }
     }
 }
 
-
 // =============================================================================
-//  Loan Status — Firestore snapshot listener
+//  Loan Status
 // =============================================================================
 private val STATUS_STEPS = listOf(
     "Applied", "AI Deliberated", "Underwriter Approved", "Funded", "Closed"
@@ -1046,7 +1157,6 @@ fun LoanStatusScreen(
                     transactionRef = snap.getString("transactionRef")
                 )
             }
-        // Keep listener alive until screen leaves composition
         try {
             while (true) { delay(600_000) }
         } finally {
@@ -1057,20 +1167,8 @@ fun LoanStatusScreen(
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("My Loan", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = textColor)
-            IconButton(onClick = { isDarkMode = !isDarkMode }) {
-                Icon(
-                    imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    contentDescription = "Toggle Theme",
-                    tint = primaryColor
-                )
-            }
-        }
+        Spacer(Modifier.height(16.dp))
+        Text("My Loan", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
         Text("Application #${applicationId ?: "—"}", fontSize = 12.sp, color = Color.Gray)
 
         Spacer(Modifier.height(16.dp))
@@ -1084,7 +1182,7 @@ fun LoanStatusScreen(
                 Text("You don't have an application yet.", color = textColor)
                 Spacer(Modifier.height(8.dp))
                 Button(
-                    onClick = { navController.navigate("affordability") },
+                    onClick = { navController.navigate(Screen.Affordability.route) },
                     colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
                 ) { Text("Start Application") }
             }
@@ -1184,12 +1282,6 @@ fun LoanStatusScreen(
                 }
             }
         }
-
-        Spacer(Modifier.height(16.dp))
-        OutlinedButton(
-            onClick = { navController.navigate("dashboard") },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Back to Dashboard", color = textColor) }
     }
 }
 
@@ -1234,9 +1326,47 @@ fun PlaceholderScreen(
     ) {
         Text(title, fontSize = 22.sp, color = textColor)
         Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = { navController.navigate("dashboard") },
-            colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-        ) { Text("Back to Dashboard") }
+    }
+}
+
+// Drop down
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomDropdown(
+    label: String,
+    selectedOption: String,
+    options: List<String>,
+    onOptionSelected: (String) -> Unit,
+    textColor: Color
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded }
+    ) {
+        OutlinedTextField(
+            value = selectedOption,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            modifier = Modifier.menuAnchor().fillMaxWidth()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    onClick = {
+                        onOptionSelected(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
     }
 }
