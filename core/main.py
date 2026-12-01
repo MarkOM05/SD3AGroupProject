@@ -72,7 +72,7 @@ def deliberate_application(application_id, form):
 # ---------- applications ----------
 
 @app.post("/applications", status_code=201)
-def create_application(form: ApplicationForm, authorization: Optional[str] = Header(None)):
+def create_application(form: ApplicationForm, background_tasks: BackgroundTasks, authorization: Optional[str] = Header(None)):
     borrower_id = require_role(authorization, "borrower")
 
     try:
@@ -80,13 +80,17 @@ def create_application(form: ApplicationForm, authorization: Optional[str] = Hea
     except store.NoBrokersAvailable:
         raise HTTPException(status_code=503, detail="No brokers available")
 
+    data = form.model_dump()
     _, ref = db.collection("applications").add({
-        **form.model_dump(),
+        **data,
         "borrowerId": borrower_id,
         "assignedBrokerId": broker_id,
         "status": "Submitted",
         "createdAt": SERVER_TIMESTAMP,
     })
+
+    background_tasks.add_task(deliberate_application, ref.id, data)
+
     return {"Application Success!"}
 
 @app.post("/valuation")
