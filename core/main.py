@@ -87,7 +87,7 @@ def create_application(form: ApplicationForm, authorization: Optional[str] = Hea
         "status": "Submitted",
         "createdAt": SERVER_TIMESTAMP,
     })
-    return {"applicationId": ref.id}
+    return {"Application Success!"}
 
 @app.post("/valuation")
 def valuation(body: PropertySpec, authorization: Optional[str] = Header(None)):
