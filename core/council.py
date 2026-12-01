@@ -82,6 +82,17 @@ def run_council(affordability, valuation, rules_decision, models=None):
     pool.shutdown(wait=False)
 
     decision, summary = count_votes(votes, rules_decision)
+
+    decision, summary = count_votes(votes, rules_decision)
+
+    # print each vote so it shows in the render logs, search for COUNCIL to find them
+    print(f"COUNCIL rules={rules_decision} decision={decision} | {summary}")
+    for vote in votes:
+        reason = vote["reply"].strip().replace("\n", " ")[:300]
+        print(f"COUNCIL   {vote['model']}: {vote['vote']} | {reason}")
+
+    return {"decision": decision, "summary": summary, "votes": votes}
+
     return {"decision": decision, "summary": summary, "votes": votes}
 
 # turns the votes into agent logs with the fields from docs/schema.md
