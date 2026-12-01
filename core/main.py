@@ -10,6 +10,7 @@ import store
 from store import SERVER_TIMESTAMP, db, require_role
 from affordibility import check_affordability
 from affordibility_agent import run_affordability_agent
+from underwriting_agent import run_underwriting
 
 import stripe
 
@@ -43,6 +44,29 @@ PRICES = {
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+def deliberate_application(application_id, form):
+    ref = db.collection("applications").document(application_id)
+    ref.update({"status": "Under Review"})
+    try:
+        memo = run_underwriting(
+            application_id,
+            income=form["income"],
+            debts=form.get("debts", 0),
+            deposit=form["deposit"],
+            termYears=form.get("termYears", 30),
+            county=form["county"],
+            sizeSqm=form["sizeSqm"],
+            bedrooms=form["bedrooms"],
+            type=form["type"],
+            berRating=form["berRating"],
+            askingPrice=form["askingPrice"],
+        )
+        ref.update({"status": "Decision Made", "agentDecision": memo["decision"]})
+    except Exception as error:
+        # background errors dont reach the app so record them on the application
+        print(f"deliberation failed for {application_id}: {error}")
+        ref.update({"status": "Needs Manual Review", "agentError": str(error)})
 
 
 # ---------- applications ----------
