@@ -50,7 +50,7 @@ def deliberate_application(application_id, form):
     print(f"[{application_id}] deliberation started", flush=True)
     try:
         memo = run_committee(application_id, form)
-        ref.update({"status": "Decision Made", "agentDecision": memo["decision"]})
+        ref.update({"status": "AI Deliberated", "agentDecision": memo["decision"]})
     except Exception as error:
         # background errors dont reach the app so record them on the application
         import traceback
