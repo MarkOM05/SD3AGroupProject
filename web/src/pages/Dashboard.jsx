@@ -78,40 +78,60 @@ function Dashboard() {
 	  loadApplications();
 	}, [userRole]);
 	
+	const processingCount = applications.filter((application) => {
+		const status = (application.status || "").toLowerCase();
+
+		return status === "submitted" ||
+			   status === "approving" ||
+			   status === "needs manual review";
+	}).length;
+
+	const pendingCount = applications.filter((application) => {
+		return (application.status || "").toLowerCase() === "applied";
+	}).length;
+
+	const aiDeliberatedCount = applications.filter((application) => {
+		return (application.status || "").toLowerCase() === "ai deliberated";
+	}).length;
+
+	const approvedCount = applications.filter((application) => {
+		const status = (application.status || "").toLowerCase();
+
+		return status === "underwriter approved" ||
+			   status === "funded";
+	}).length;
+	
   return (
     <main className="dashboard">
       <header className="dashboard-header">
         <h2>Welcome, {userName}!</h2>
-        <p>Here is an overview of your lending pipeline.</p>
-		<p>Your role: {userRole}</p> {/*Test*/}
+        <p>Here is an overview of your {userRole} lending pipeline.</p>
+		{/*<p>Your role: {userRole}</p> Test*/}
       </header>
 
-      <section className="stats-container">
-
-        <article className="stat-card">
-          <h3>Processing</h3>
-          <p>24</p>
+    <section className="stats-container">
+		<article className="stat-card">
+			<h3>Processing</h3>
+			<p>{processingCount}</p>
         </article>
 
         <article className="stat-card">
-          <h3>Pending</h3>
-          <p>7</p>
+			<h3>Pending</h3>
+			<p>{pendingCount}</p>
         </article>
 
         <article className="stat-card">
-          <h3>AI Approved</h3>
-          <p>12</p>
+			<h3>AI Deliberated</h3>
+			<p>{aiDeliberatedCount}</p>
         </article>
 
         <article className="stat-card">
-          <h3>Loan Value</h3>
-          <p>4.2m</p>
+			<h3>Approved</h3>
+			<p>{approvedCount}</p>
         </article>
+    </section>
 
-      </section>
-
-      <section className="dashboard-grid">
-
+    <section className="dashboard-grid">
         <article className="dashboard-panel">
           <h3>Loan Applications</h3>
 		  {loadingApplications && (

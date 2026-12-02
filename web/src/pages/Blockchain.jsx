@@ -1,93 +1,226 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { db } from "../firebase";
+import { collection, getDocs } from "firebase/firestore";
 
 function Blockchain() {
-  const [selectedLoan, setSelectedLoan] = useState(null);
+	const [selectedLoan, setSelectedLoan] = useState(null);
+	const [loans, setLoans] = useState([]);
+	const [loading, setLoading] = useState(true);
+	const tokenisedLoans = loans.filter((loan) => {
+		return loan.tokenId !== undefined && loan.tokenId !== null;
+	}).length;
+	const [copyMessage, setCopyMessage] = useState("");
 
-  const loans = [
-    {
-      loan: "AL-0042",
-      amount: "€320,000",
-      status: "Minted",
-      tokenId: "#AL-0042"
-    },
-    {
-      loan: "AL-0041",
-      amount: "€250,000",
-      status: "Pending",
-      tokenId: "#AL-0041"
-    }
-  ];
+	const auditRecords = loans.filter((loan) => {
+		return loan.auditHash !== "";
+	}).length;
+	
+	useEffect(() => {
+		async function loadBlockchainRecords() {
+			try {
+				const snapshot = await getDocs(collection(db, "applications"));
 
-  return (
-    <main className="blockchain-page">
-      <header className="page-header">
-        <h2>Blockchain</h2>
-        <p>On-chain loan records and audit history</p>
-      </header>
+				const blockchainLoans = snapshot.docs.map((document) => {
+					const data = document.data();
 
-      <section className="blockchain-stats">
-        <article className="stat-card">
-          <h3>Tokenised Loans</h3>
-          <p>12</p>
-        </article>
+					return {
+						loan: document.id,
+						aprBps: data.aprBps,
+						termYears: data.termYears,
+						amount: data.property && data.property.askingPrice
+							? data.property.askingPrice
+							: 0,
+						status: data.status || "Unknown",
+						tokenId: data.tokenId,
+						txHash: data.txHash || "",
+						auditHash: data.auditHash || "",
+						auditTxHash: data.auditTxHash || "",
+						auditRecord: data.auditRecord || ""
+					};
+				});
 
-        <article className="stat-card">
-          <h3>Audit Records</h3>
-          <p>12</p>
-        </article>
+				setLoans(blockchainLoans);
+			} catch (error) {
+				console.error("Error loading blockchain records:", error);
+			} finally {
+				setLoading(false);
+			}
+		}
 
-        <article className="stat-card">
-          <h3>Network</h3>
-          <p>Local Anvil</p>
-        </article>
-      </section>
+		loadBlockchainRecords();
+	}, []);
 
-      <section className="blockchain-records">
-        <h3>Recent blockchain records</h3>
+	function handleCopyAuditHash() {
+		navigator.clipboard.writeText(selectedLoan.auditHash)
+			.then(() => {
+				setCopyMessage("Audit hash copied successfully!");
+			})
+			.catch(() => {
+				setCopyMessage("Unable to copy audit hash.");
+			});
+	}
+	
+	return (
+		<main className="blockchain-page">
+		  <header className="page-header">
+			<h2>Blockchain</h2>
+			<p>On-chain loan records and audit history</p>
+		  </header>
 
-        <table>
-          <thead>
-            <tr>
-              <th>Loan</th>
-              <th>Amount</th>
-              <th>Status</th>
-              <th>Token ID</th>
-              <th>Action</th>
-            </tr>
-          </thead>
+		  <section className="blockchain-stats">
+			<article className="stat-card">
+			  <h3>Tokenised Loans</h3>
+			  <p>{tokenisedLoans}</p>
+			</article>
 
-          <tbody>
-            {loans.map((loan) => (
-              <tr key={loan.loan}>
-                <td>{loan.loan}</td>
-                <td>{loan.amount}</td>
-                <td>{loan.status}</td>
-                <td>{loan.tokenId}</td>
-                <td>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedLoan(loan)}
-                  >
-                    View
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+			<article className="stat-card">
+			  <h3>Audit Records</h3>
+			  <p>{auditRecords}</p>
+			</article>
 
-      {selectedLoan && (
-        <section className="loan-popup">
-          <article className="loan-popup-content">
-            <h2>Selected Loan: {selectedLoan.loan}</h2>
+			<article className="stat-card">
+			  <h3>Network</h3>
+			  <p>Placeholder Text</p>
+			</article>
+		  </section>
 
-            <button type="button" onClick={() => setSelectedLoan(null)}>Close </button>
-          </article>
-        </section>
-      )}
-    </main>
-  );
+		<section className="blockchain-records">
+			<h3>Recent blockchain records</h3>
+
+			<table>
+				<thead>
+					<tr>
+						<th>Loan</th>
+						<th>Amount</th>
+						<th>Status</th>
+						<th>Token ID</th>
+						<th>Action</th>
+					</tr>
+				</thead>
+
+				<tbody>
+					{loading && (
+						<tr>
+							<td colSpan="6">Loading blockchain records...</td>
+						</tr>
+					)}
+
+					{!loading && loans.length === 0 && (
+						<tr>
+							<td colSpan="6">No blockchain records found.</td>
+						</tr>
+					)}
+
+					{!loading && loans.map((loan) => {
+						let tokenIdDisplay;
+
+						if (loan.tokenId !== undefined && loan.tokenId !== null) {
+							tokenIdDisplay = "#" + loan.tokenId;
+						} else {
+							tokenIdDisplay = "Not minted";
+						}
+
+						return (
+							<tr key={loan.loan}>
+							<td>{loan.loan}</td>
+							<td>
+								{new Intl.NumberFormat("en-IE", {
+									style: "currency",
+									currency: "EUR",
+									maximumFractionDigits: 0
+								}).format(loan.amount)}
+							</td>
+							<td>{loan.status}</td>
+							<td>{tokenIdDisplay}</td>
+							<td>
+								<button type="button" onClick={() => setSelectedLoan(loan)}>View</button>
+							</td>
+						    </tr>
+						);
+					})}
+				</tbody>
+			</table>
+		</section>
+
+		{selectedLoan && (
+			<section className="loan-popup">
+				<article className="loan-popup-content">
+
+					<header className="loan-popup-header">
+						<h2>Selected Loan: {selectedLoan.loan}</h2>
+
+						<button
+							type="button"
+							onClick={() => setSelectedLoan(null)}
+						>
+							Close
+						</button>
+					</header>
+
+					<div className="loan-details-grid">
+						<section className="loan-detail-card">
+							<h3>Digital Loan Note</h3>
+							<p>
+								<strong>Amount:</strong>
+								{new Intl.NumberFormat("en-IE", {
+									style: "currency",
+									currency: "EUR",
+									maximumFractionDigits: 0
+								}).format(selectedLoan.amount)}
+							</p>
+							<p>
+								<strong>APR:</strong>
+								{selectedLoan.aprBps !== undefined
+									? (selectedLoan.aprBps / 100).toFixed(2) + "%"
+									: "Not available"}
+							</p>
+							<p>
+								<strong>Term:</strong>
+								{selectedLoan.termYears
+									? selectedLoan.termYears + " years"
+									: "Not available"}
+							</p>
+							<p>
+								<strong>Token ID:</strong>
+								{selectedLoan.tokenId !== undefined &&
+								selectedLoan.tokenId !== null
+									? "#" + selectedLoan.tokenId
+									: "Not minted"}
+							</p>
+							<p><strong>Status:</strong>{selectedLoan.status}</p>
+						</section>
+
+						<section className="loan-detail-card">
+							<h3>Blockchain Record</h3>
+							<p><strong>Network:</strong>Placeholder</p>
+
+							<p><strong>Transaction Hash:</strong></p>
+
+							<p className="blockchain-hash">{selectedLoan.txHash || "Not available"}</p>
+
+							<p><strong>Audit Transaction:</strong></p>
+
+							<p className="blockchain-hash">{selectedLoan.auditTxHash || "Not available"}</p>
+						</section>
+					</div>
+
+					<div className="audit-hash-section">
+						{selectedLoan.auditHash && (
+							<>
+								<button type="button" onClick={handleCopyAuditHash}>Copy Audit Hash</button>
+								{copyMessage !== "" && (
+									<p className="copy-message">
+										{copyMessage}
+									</p>
+								)}
+							</>
+						)}
+					</div>
+				</article>
+			</section>
+		)}
+		</main>
+	  );
 }
 
 export default Blockchain;

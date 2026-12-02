@@ -1115,7 +1115,6 @@
 }
 
 /* View Button */
-
 .blockchain-records button {
   background-color: #2563eb;
   color: #ffffff;
@@ -1133,43 +1132,143 @@
 
 /* Selected Loan Popup */
 
+/* Blockchain loan popup */
+
 .loan-popup {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: rgba(0, 0, 0, 0.5);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 1000;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(15, 23, 42, 0.45);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+    padding: 20px;
 }
 
 .loan-popup-content {
-  background-color: #ffffff;
-  width: 450px;
-  max-width: 90%;
-  padding: 30px;
-  border-radius: 12px;
-  border: 1px solid #cbd5e0;
+    background: #ffffff;
+    width: 100%;
+    max-width: 800px;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 30px;
+    border: 1px solid #dfe6ef;
+    border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(15, 35, 65, 0.12);
+    color: #17365d;
 }
 
-.loan-popup-content h2 {
-  color: #172b4d;
-  font-size: 22px;
-  margin-bottom: 25px;
+.loan-popup-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 25px;
 }
 
-.loan-popup-content button {
-  background-color: #2563eb;
-  color: #ffffff;
-  border: none;
-  padding: 10px 20px;
-  border-radius: 6px;
-  cursor: pointer;
+.loan-popup-header h2 {
+    color: #17365d;
+    font-size: 24px;
+    margin: 0;
 }
 
-.loan-popup-content button:hover {
-  background-color: #1d4ed8;
+.loan-popup-header button {
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 7px;
+    padding: 10px 20px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.loan-popup-header button:hover {
+    background: #1d4ed8;
+}
+
+.loan-details-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+.loan-detail-card {
+    background: #ffffff;
+    border: 1px solid #dfe6ef;
+    border-radius: 10px;
+    padding: 20px;
+    min-width: 0;
+    box-shadow: 0 2px 6px rgba(15, 35, 65, 0.04);
+}
+
+.loan-detail-card h3 {
+    color: #17365d;
+    font-size: 18px;
+    margin-top: 0;
+    margin-bottom: 20px;
+}
+
+.loan-detail-card p {
+    color: #64748b;
+    font-size: 14px;
+    margin-bottom: 16px;
+    line-height: 1.5;
+}
+
+.loan-detail-card strong {
+    color: #17365d;
+    display: inline-block;
+    min-width: 115px;
+}
+
+.blockchain-hash {
+    background: #f3f6fa;
+    border: 1px solid #dfe6ef;
+    border-radius: 6px;
+    padding: 10px;
+    color: #17365d !important;
+    overflow-wrap: anywhere;
+    font-size: 12px !important;
+    line-height: 1.6;
+}
+
+.audit-hash-section {
+    margin-top: 22px;
+}
+
+.audit-hash-section button {
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 7px;
+    padding: 11px 18px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.audit-hash-section button:hover {
+    background: #1d4ed8;
+}
+
+@media (max-width: 600px) {
+    .loan-popup-content {
+        padding: 20px;
+    }
+
+    .loan-details-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .loan-popup-header h2 {
+        font-size: 19px;
+    }
+}
+.copy-message {
+    color: #15803d;
+    font-size: 13px;
+    margin-top: 10px;
+    font-weight: 500;
 }

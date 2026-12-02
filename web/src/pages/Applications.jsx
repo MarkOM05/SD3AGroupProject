@@ -22,6 +22,28 @@ function Applications() {
 	const [creditMemo, setCreditMemo] = useState("");
 	const [approving, setApproving] = useState(false);
 	const [approvalMessage, setApprovalMessage] = useState("");
+	const [filteredApplications, setFilteredApplications] = useState([]);
+	const processingCount = applications.filter((application) => {
+		const status = (application.status || "").toLowerCase();
+		return status === "submitted" ||
+			   status === "approving" ||
+			   status === "needs manual review";
+	}).length;
+
+	const pendingCount = applications.filter((application) => {
+		return (application.status || "").toLowerCase() === "applied";
+	}).length;
+
+	const aiDeliberatedCount = applications.filter((application) => {
+		return (application.status || "").toLowerCase() === "ai deliberated";
+	}).length;
+
+	const approvedCount = applications.filter((application) => {
+		const status = (application.status || "").toLowerCase();
+
+		return status === "underwriter approved" ||
+			   status === "funded";
+	}).length;
 	
 	async function handleApprove() {
 		if (!selectedApplication) {
@@ -95,11 +117,31 @@ function Applications() {
 			setApproving(false);
 		}
 	}
+	
+	function handleSearch(event) {
+		event.preventDefault();
+
+		const search = searchTerm.trim().toLowerCase();
+
+		const matchingApplications = applications.filter((application) => {
+			const applicantName = (application.applicantName || "").toLowerCase();
+
+			return applicantName.includes(search);
+		});
+
+		setFilteredApplications(matchingApplications);
+	}
+
+	function handleShowAll() {
+		setSearchTerm("");
+		setFilteredApplications(applications);
+	}
 
 	useEffect(() => {
 		const unsubscribe = onAuthStateChanged(auth, async (user) => {
 			if (!user) {
 				setApplications([]);
+				setFilteredApplications([]);
 				setLoading(false);
 				return;
 			}
@@ -119,6 +161,7 @@ function Applications() {
 					);
 				} else {
 					setApplications([]);
+					setFilteredApplications([]);
 					setLoading(false);
 					return;
 				}
@@ -147,6 +190,7 @@ function Applications() {
 				);
 
 				setApplications(applicationList);
+				setFilteredApplications(applicationList);
 				console.log("Applications loaded:", applicationList);
 
 			} catch (error) {
@@ -201,43 +245,39 @@ function Applications() {
 		  </header>
 
 		  {/* Application summary cards */}
-
 		  <section className="application-stats">
-
 			<article className="stat-card">
 			  <h3>Processing</h3>
-			  <p>24</p>
+			  <p>{processingCount}</p>
 			</article>
 
 			<article className="stat-card">
 			  <h3>Pending</h3>
-			  <p>7</p>
+			  <p>{pendingCount}</p>
 			</article>
 
 			<article className="stat-card">
-			  <h3>AI Approved</h3>
-			  <p>12</p>
+			  <h3>AI Deliberated</h3>
+			  <p>{aiDeliberatedCount}</p>
 			</article>
 
 			<article className="stat-card">
 			  <h3>Approved</h3>
-			  <p>4</p>
+			  <p>{approvedCount}</p>
 			</article>
-
 		  </section>
 
 		  {/* Search and action buttons */}
 		  <section className="application-controls">
-
-			<form className="search-form">
+			<form className="search-form" onSubmit={handleSearch}>
 			  <label htmlFor="applicant-search">
 				Search by name:
 			  </label>
 
-			  <input type="text" id="applicant-search" placeholder="Enter..."/>
+			  <input type="text" id="applicant-search" placeholder="Enter..." value={searchTerm}
+			  onChange={(event) => setSearchTerm(event.target.value)}/>
 			  <button type="submit">Search</button>
-			  <button type="button">Show All</button>
-			  <button type="button">Create</button>
+			  <button type="button" onClick={handleShowAll}>Show All</button>
 			</form>
 
 		  </section>
@@ -260,18 +300,14 @@ function Applications() {
 
 			  <tbody>
 				{loading && (
-					<tr>
-						<td colSpan="7">Loading applications...</td>
-					</tr>
+					<tr><td colSpan="7">Loading applications...</td></tr>
 				)}
 
 				{!loading && applications.length === 0 && (
-					<tr>
-						<td colSpan="7">No applications found.</td>
-					</tr>
+					<tr><td colSpan="7">No applications found.</td></tr>
 				)}
 
-				{!loading && applications.map((application) => (
+				{!loading && filteredApplications.map((application) => (
 					<tr key={application.id}>
 						<td>{application.applicantName}</td> {/* All Applicants share the same name as all Borrower IDs are the same*/}
 						<td>{application.property && application.property.askingPrice}</td>
