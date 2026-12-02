@@ -43,9 +43,8 @@ preprocessor = None
 def load_model():
     global model, preprocessor  # global lets this function change the variables above
     if model is None:
-        preprocessor = joblib.load("data/processed/preprocessor.joblib")
-        model = joblib.load("models/valuation_model.joblib")
-
+        preprocessor = joblib.load("joblib/preprocessor.joblib")
+        model = joblib.load("joblib/valuation_model.joblib")
 
 # turns the apps fields into one row with the column names the model was trained on
 def prepare_house(county, sizeSqm, bedrooms, type, berRating, bathrooms=None,
