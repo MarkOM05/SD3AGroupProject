@@ -1,41 +1,61 @@
-# the underwriting strategist agent usuing crewai and gemini
+# the underwriting strategist runs the whole committee on an application the api passes in
 # the rules in underwriting.py make the decision the council of 3 models checks it then gemini writes the credit memo
-# needs GEMINI_API_KEY GROQ_API_KEY and FIREBASE_KEY_PATH set and ollama running
-# run_underwriting() does the whole thing for one application so the api can call it
+# needs GEMINI_API_KEY GROQ_API_KEY SERPER_API_KEY and FIREBASE_KEY_PATH set and ollama running
+# marks api reads the application and passes it in this file never reads from firestore it only writes the results
 
 import os
 
-from affordibility import check_affordability
+from crewai import LLM, Agent, Crew, Task
+
+from affordibility import DEFAULT_INTEREST_RATE, check_affordability
+from council import council_logs, run_council
+from firestore_save import save_to_firestore
+from market import get_market
+from market_agent import run_market_agent
 from underwriting import make_credit_memo, make_decision, save_log
 from valuation import check_valuation
-from council import council_logs, run_council
+
+
+# without property details the model cant value it
+# if the model files are missing or it breaks carry on without a valuation
+# make_decision already refers it to a human when theres no valuation
+def run_valuation(application):
+    house = application.get("property")
+    if not house:
+        return None
+    try:
+        return check_valuation(**house, deposit=application["deposit"])
+    except Exception as error:
+        print("valuation failed:", error, flush=True)
+        return None
 
 
 # gemini writes the credit memo explaining the decision
-# flash lite because the free tier allows 500 requests a day instead of 20
-def write_memo(affordability, valuation, decision, verbose=False):
-    from crewai import LLM, Agent, Crew, Task
-
+def write_memo(affordability, valuation, decision, market, verbose=False):
+    # flash lite because the free tier allows 500 requests a day instead of 20
     llm = LLM(model="gemini/gemini-3.5-flash-lite", api_key=os.environ["GEMINI_API_KEY"], temperature=0)
 
     agent = Agent(
         role="Underwriting Strategist",
         goal="Explain the committees lending decision in a clear credit memo for a bank underwriter",
         backstory="You are a senior underwriter at an Irish bank. You read the results from the "
-                  "affordability and valuation agents and the final decision. You never change the "
+                  "affordability, valuation and market agents and the final decision. You never change the "
                   "decision you explain it using the real figures and point out any risks.",
         llm=llm,
-        verbose=verbose,
+        verbose=verbose,  # off on the server so the render logs stay readable
     )
 
     task = Task(
         description=f"Write a short credit memo for this mortgage application.\n\n"
                     f"Affordability result: {affordability}\n\n"
                     f"Valuation result: {valuation}\n\n"
+                    f"Market result: {market}\n\n"
                     f"Final decision: {decision}\n\n"
                     f"Start with the decision and confidence exactly as given. "
                     f"mlValuation is the machine learning models estimate of the property value not a surveyors valuation. "
+                    f"If the valuation result is None the application had no property details so it wasnt valued. "
                     f"The loan amount is in the affordability result use that exact figure. "
+                    f"If the market result is None the ecb rates couldnt be reached. "
                     f"Then explain in plain English why using the figures, and list any risks the underwriter should know.",
         expected_output="A short credit memo starting with the decision and confidence, then the "
                         "reasons and risks.",
@@ -45,23 +65,39 @@ def write_memo(affordability, valuation, decision, verbose=False):
     return str(Crew(agents=[agent], tasks=[task]).kickoff())
 
 
-# runs every step for one application and returns the credit memo
-def run_underwriting(application_id, income, debts, deposit, termYears,
-                     county, sizeSqm, bedrooms, type, berRating, askingPrice,
-                     save=True, verbose=False):
-    # 1 get the other agents results
-    affordability = check_affordability(income=income, debts=debts, deposit=deposit,
-                                        propertyValue=askingPrice, termYears=termYears)
-    #valuation = check_valuation(county=county, sizeSqm=sizeSqm, bedrooms=bedrooms, type=type,
-                                #berRating=berRating, askingPrice=askingPrice, deposit=deposit)
+# runs every agent on one application and saves the results
+# application is the dictionary marks api gives us with the fields from models.py
+def run_committee(app_id, application, verbose=False):
+    # 1 the market agent goes first so affordability can use the current interest rate
+    market = get_market()
+    if market:
+        # the summary is extra so if the market agent fails keep the rates without it
+        try:
+            market_summary = run_market_agent(market)
+            if market_summary:
+                market["summary"] = market_summary
+        except Exception as error:
+            print("market agent failed:", error, flush=True)
+    interest_rate = market["mortgageRate"] if market else DEFAULT_INTEREST_RATE
+    print("interest rate used:", interest_rate, flush=True)
 
-    # 2 the rules make the decision
-    #decision = make_decision(affordability, valuation)
-    decision = make_decision(affordability)
+    # 2 the other agents results using the applications real numbers
+    affordability = check_affordability(income=application["income"], debts=application.get("debts", 0),
+                                        deposit=application["deposit"],
+                                        propertyValue=application["propertyValue"],
+                                        termYears=application.get("termYears", 30),
+                                        isFirstTime=application.get("isFirstTime", True),
+                                        adults=application.get("adults", 1),
+                                        children=application.get("children", 0),
+                                        interest_rate=interest_rate)
+    valuation = run_valuation(application)
+
+    # 3 the rules make the decision
+    decision = make_decision(affordability, valuation, market)
 
     # the council of 3 models votes on it too
-    #council = run_council(affordability, valuation, decision["decision"])
-    council = run_council(affordability, decision["decision"])
+    council = run_council(affordability, valuation, decision["decision"], market=market)
+    print("council:", council["summary"], flush=True)
 
     # if the council disagrees with the rules a human should check it
     if council["decision"] != decision["decision"]:
@@ -69,31 +105,27 @@ def run_underwriting(application_id, income, debts, deposit, termYears,
         decision["confidence"] = "MEDIUM"
         decision["reasons"].append(f"the council voted {council['decision']} which disagrees with the rules")
 
-    # 3 gemini writes the credit memo
-    # if gemini is down we still return the decision just without the written summary
+    # 4 gemini writes the memo
+    # if gemini is down we still save the decision just without the written summary
     try:
-        #summary = write_memo(affordability, valuation, decision, verbose)
-        summary = write_memo(affordability, decision, verbose)
+        summary = write_memo(affordability, valuation, decision, market, verbose)
     except Exception as error:
         summary = f"credit memo could not be written: {error}"
 
-    #memo = make_credit_memo(application_id, affordability, valuation, decision, summary)
-    memo = make_credit_memo(application_id, affordability, decision, summary)
+    # 5 save the results to firestore so the web portal can show them
+    memo = make_credit_memo(app_id, affordability, valuation, decision, summary, market)
     memo["council"] = council
+    path = save_log(memo)
+    print("saved to firestore at", save_to_firestore(app_id, memo, council_logs(council)), flush=True)
 
-    # 4 save everything so the web portal can show it
-    if save:
-        from firestore_save import save_to_firestore
-        save_log(memo)
-        save_to_firestore(application_id, memo, council_logs(council))
-
+    print("strategists decision:", decision["decision"], "confidence:", decision["confidence"], flush=True)
+    print("credit memo saved to", path, flush=True)
     return memo
 
 
-# run directly for testing: python underwriting_agent.py
+# this only runs when you press run yourself not when the api imports the file
+# a test application shaped like what the api sends the results get saved onto the test id
 if __name__ == "__main__":
-    memo = run_underwriting("Yor8jXFsTgscYZ5QM8K5", income=95000, debts=250, deposit=42000,
-                            termYears=30, county="Cork", sizeSqm=110, bedrooms=3, type="Semi-D",
-                            berRating="C1", askingPrice=420000, verbose=True)
-    print("\n council:", memo["council"]["summary"])
-    print(" strategists decision:", memo["decision"], "confidence:", memo["confidence"])
+    test_application = dict(income=100000, debts=1000, deposit=110000, propertyValue=1000000,
+                            termYears=30, isFirstTime=True, adults=1, children=0)
+    run_committee("Yor8jXFsTgscYZ5QM8K5", test_application, verbose=True)

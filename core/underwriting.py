@@ -4,21 +4,21 @@ import os
 
 
 # makes the final decision from the affordability and valuation results
-# market is optional because the market agent isnt built until sprint 3
+# market is None when the ecb rates couldnt be reached
 def make_decision(affordability, valuation, market=None):
     reasons = []
 
-    # no valuation means we cant check the property so a human has to look at it
-    if valuation is None:
-        decision, confidence = "REFER", "LOW"
-        reasons.append("no valuation result so the property price couldnt be checked")
-
     # cant afford it so decline no matter what the property is worth
-    elif affordability["decision"] == "FAIL":
+    if affordability["decision"] == "FAIL":
         decision, confidence = "DECLINE", "HIGH"
         reasons.append("the applicant failed the affordability checks")
-        if valuation["verdict"] == "OVERPRICED":
+        if valuation and valuation["verdict"] == "OVERPRICED":
             reasons.append("the property is also overpriced")
+
+    # no valuation means we cant check the property so a human has to look at it
+    elif valuation is None:
+        decision, confidence = "REFER", "LOW"
+        reasons.append("no valuation result so the property price couldnt be checked")
 
     # can afford it but the property is overpriced so the agents disagree
     elif valuation["verdict"] == "OVERPRICED":
@@ -40,15 +40,22 @@ def make_decision(affordability, valuation, market=None):
         reasons.append("the applicant passed the affordability checks")
         reasons.append(f"the property is {valuation['verdict'].lower()}")
 
-    # market isnt available yet so say so instead of pretending it was checked
+    # no market result so say so instead of pretending it was checked
     if market is None:
-        reasons.append("market conditions not checked yet market agent comes in sprint 3")
+        reasons.append("market conditions not checked the ecb rates couldnt be reached")
+    else:
+        reasons.append(f"irish mortgage rates are {market['trend'].lower()} "
+                       f"the average is {market['mortgageRate']}%")
+        # rising rates make repayments harder later so be less sure about approving
+        if market["trend"] == "RISING" and decision == "APPROVE":
+            confidence = "MEDIUM"
+            reasons.append("rates are rising so repayments could get harder for the applicant")
 
     return {"decision": decision, "confidence": confidence, "reasons": reasons}
 
 
 # puts everything into one structured credit memo
-def make_credit_memo(application_id, affordability, valuation, decision, summary=""):
+def make_credit_memo(application_id, affordability, valuation, decision, summary="", market=None):
     return {
         "application_id": application_id,
         "decision": decision["decision"],
@@ -56,7 +63,7 @@ def make_credit_memo(application_id, affordability, valuation, decision, summary
         "reasons": decision["reasons"],
         "affordability": affordability,
         "valuation": valuation,
-        "market": None,
+        "market": market,
         "summary": summary,  # the llms written explanation goes here
     }
 
