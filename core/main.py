@@ -11,6 +11,7 @@ from store import SERVER_TIMESTAMP, db, require_role
 from affordibility import check_affordability
 from affordibility_agent import run_affordability_agent
 from underwriting_agent import run_committee
+from valuation import predict_price
 import stripe
 
 from models import (
@@ -44,6 +45,7 @@ PRICES = {
 def health():
     return {"status": "ok"}
 
+
 def deliberate_application(application_id, form):
     ref = db.collection("applications").document(application_id)
     ref.update({"status": "Under Review"})
@@ -61,8 +63,14 @@ def deliberate_application(application_id, form):
 
 # ---------- applications ----------
 
+def payment_id(application_id, purpose):
+    # one payment per application and purpose so the other endpoints can find it again
+    return f"{application_id}_{purpose}"
+
+
 @app.post("/applications", status_code=201)
-def create_application(form: ApplicationForm, background_tasks: BackgroundTasks, authorization: Optional[str] = Header(None)):
+def create_application(form: ApplicationForm, background_tasks: BackgroundTasks,
+                       authorization: Optional[str] = Header(None)):
     borrower_id = require_role(authorization, "borrower")
 
     try:
@@ -71,19 +79,33 @@ def create_application(form: ApplicationForm, background_tasks: BackgroundTasks,
         raise HTTPException(status_code=503, detail="No brokers available")
 
     data = form.model_dump()
-    _, ref = db.collection("applications").add({
+    app_ref = db.collection("applications").document()  # makes the id before saving
+    purpose = "fast_track_appraisal"
+    pay_ref = db.collection("payments").document(payment_id(app_ref.id, purpose))
+
+    # save the application and its pending payment together
+    batch = db.batch()
+    batch.set(app_ref, {
         **data,
         "borrowerId": borrower_id,
         "assignedBrokerId": broker_id,
         "status": "Submitted",
         "createdAt": SERVER_TIMESTAMP,
     })
+    batch.set(pay_ref, {
+        "amount": PRICES[purpose],
+        "currency": "eur",
+        "provider": "stripe",
+        "purpose": purpose,
+        "applicationId": app_ref.id,
+        "userId": borrower_id,
+        "status": "pending",
+        "createdAt": SERVER_TIMESTAMP,
+    })
+    batch.commit()
 
-    background_tasks.add_task(deliberate_application, ref.id, data)
-
-    return {"Application Success!"}
-
-from valuation import predict_price
+    background_tasks.add_task(deliberate_application, app_ref.id, data)
+    return {"applicationId": app_ref.id, "paymentId": pay_ref.id}
 
 
 @app.post("/valuation")
@@ -261,6 +283,7 @@ def create_payment_intent(body: CheckoutRequest, authorization: Optional[str] = 
 
     return {"clientSecret": intent.client_secret}
 
+
 def update_payment(intent: dict, status: str):
     ref = db.collection("payments").document(intent["id"])
     ref.set({
@@ -272,6 +295,7 @@ def update_payment(intent: dict, status: str):
         db.collection("applications").document(intent["metadata"]["applicationId"]).set(
             {"fastTrack": True}, merge=True
         )
+
 
 @app.post("/payments/webhook")
 async def stripe_webhook(request: Request):
