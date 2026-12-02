@@ -83,9 +83,27 @@ def create_application(form: ApplicationForm, background_tasks: BackgroundTasks,
 
     return {"Application Success!"}
 
+from valuation import predict_price
+
+
 @app.post("/valuation")
 def valuation(body: PropertySpec, authorization: Optional[str] = Header(None)):
-    return {"estimatedPrice": 350000}
+    try:
+        estimate = predict_price(
+            county=body.county,
+            sizeSqm=body.sizeSqm,
+            bedrooms=body.bedrooms,
+            type=body.type,
+            berRating=body.berRating,
+        )
+    except FileNotFoundError:
+        # the joblib files arent on the server yet
+        raise HTTPException(status_code=503, detail="Valuation model not available")
+    except Exception as error:
+        print(f"valuation failed: {error!r}", flush=True)
+        raise HTTPException(status_code=500, detail="Valuation failed")
+
+    return {"estimatedPrice": round(estimate)}
 
 
 APPROVABLE = {"Applied", Status.submitted.value, Status.ai_deliberated.value}
