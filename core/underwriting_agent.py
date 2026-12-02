@@ -52,14 +52,16 @@ def run_underwriting(application_id, income, debts, deposit, termYears,
     # 1 get the other agents results
     affordability = check_affordability(income=income, debts=debts, deposit=deposit,
                                         propertyValue=askingPrice, termYears=termYears)
-    valuation = check_valuation(county=county, sizeSqm=sizeSqm, bedrooms=bedrooms, type=type,
-                                berRating=berRating, askingPrice=askingPrice, deposit=deposit)
+    #valuation = check_valuation(county=county, sizeSqm=sizeSqm, bedrooms=bedrooms, type=type,
+                                #berRating=berRating, askingPrice=askingPrice, deposit=deposit)
 
     # 2 the rules make the decision
-    decision = make_decision(affordability, valuation)
+    #decision = make_decision(affordability, valuation)
+    decision = make_decision(affordability)
 
     # the council of 3 models votes on it too
-    council = run_council(affordability, valuation, decision["decision"])
+    #council = run_council(affordability, valuation, decision["decision"])
+    council = run_council(affordability, decision["decision"])
 
     # if the council disagrees with the rules a human should check it
     if council["decision"] != decision["decision"]:
@@ -70,11 +72,13 @@ def run_underwriting(application_id, income, debts, deposit, termYears,
     # 3 gemini writes the credit memo
     # if gemini is down we still return the decision just without the written summary
     try:
-        summary = write_memo(affordability, valuation, decision, verbose)
+        #summary = write_memo(affordability, valuation, decision, verbose)
+        summary = write_memo(affordability, decision, verbose)
     except Exception as error:
         summary = f"credit memo could not be written: {error}"
 
-    memo = make_credit_memo(application_id, affordability, valuation, decision, summary)
+    #memo = make_credit_memo(application_id, affordability, valuation, decision, summary)
+    memo = make_credit_memo(application_id, affordability, decision, summary)
     memo["council"] = council
 
     # 4 save everything so the web portal can show it
