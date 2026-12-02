@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Literal
+from typing import Literal, Optional
 from pydantic import BaseModel, EmailStr, Field
 
 BER = Literal["A1","A2","A3","B1","B2","B3","C1","C2","C3","D1","D2","E1","E2","F","G"]
@@ -23,6 +23,7 @@ class PropertySpec(BaseModel):          # used by /valuation
     bedrooms: int = Field(ge=0)
     type: str
     berRating: BER
+    askingPrice: int
 
 class Property(PropertySpec):
     askingPrice: int = Field(gt=0)
@@ -37,6 +38,7 @@ class ApplicationForm(BaseModel):     # borrowerId comes from the login token
     deposit: int = Field(ge=0)
     termYears: int = Field(ge=1, le=40)
     propertyValue: int = Field(gt=0)
+    property: Optional[PropertySpec] = None
 
 class AffordabilityIn(BaseModel):
     income: int = Field(gt=0)

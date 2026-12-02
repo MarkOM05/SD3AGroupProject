@@ -16,16 +16,22 @@ from underwriting import make_credit_memo, make_decision, save_log
 from valuation import check_valuation
 
 
-# the app doesnt send the property details yet so without them the model cant value it
+# without property details the model cant value it
+# if the model files are missing or it breaks carry on without a valuation
+# make_decision already refers it to a human when theres no valuation
 def run_valuation(application):
     house = application.get("property")
     if not house:
         return None
-    return check_valuation(**house, deposit=application["deposit"])
+    try:
+        return check_valuation(**house, deposit=application["deposit"])
+    except Exception as error:
+        print("valuation failed:", error, flush=True)
+        return None
 
 
 # gemini writes the credit memo explaining the decision
-def write_memo(affordability, valuation, decision, market):
+def write_memo(affordability, valuation, decision, market, verbose=False):
     # flash lite because the free tier allows 500 requests a day instead of 20
     llm = LLM(model="gemini/gemini-3.5-flash-lite", api_key=os.environ["GEMINI_API_KEY"], temperature=0)
 
@@ -36,7 +42,7 @@ def write_memo(affordability, valuation, decision, market):
                   "affordability, valuation and market agents and the final decision. You never change the "
                   "decision you explain it using the real figures and point out any risks.",
         llm=llm,
-        verbose=True,
+        verbose=verbose,  # off on the server so the render logs stay readable
     )
 
     task = Task(
@@ -61,20 +67,25 @@ def write_memo(affordability, valuation, decision, market):
 
 # runs every agent on one application and saves the results
 # application is the dictionary marks api gives us with the fields from models.py
-def run_committee(app_id, application):
+def run_committee(app_id, application, verbose=False):
     # 1 the market agent goes first so affordability can use the current interest rate
     market = get_market()
-    market_summary = run_market_agent(market)
-    if market and market_summary:
-        market["summary"] = market_summary
+    if market:
+        # the summary is extra so if the market agent fails keep the rates without it
+        try:
+            market_summary = run_market_agent(market)
+            if market_summary:
+                market["summary"] = market_summary
+        except Exception as error:
+            print("market agent failed:", error, flush=True)
     interest_rate = market["mortgageRate"] if market else DEFAULT_INTEREST_RATE
-    print("interest rate used:", interest_rate)
+    print("interest rate used:", interest_rate, flush=True)
 
     # 2 the other agents results using the applications real numbers
-    affordability = check_affordability(income=application["income"], debts=application["debts"],
+    affordability = check_affordability(income=application["income"], debts=application.get("debts", 0),
                                         deposit=application["deposit"],
                                         propertyValue=application["propertyValue"],
-                                        termYears=application["termYears"],
+                                        termYears=application.get("termYears", 30),
                                         isFirstTime=application.get("isFirstTime", True),
                                         adults=application.get("adults", 1),
                                         children=application.get("children", 0),
@@ -86,7 +97,7 @@ def run_committee(app_id, application):
 
     # the council of 3 models votes on it too
     council = run_council(affordability, valuation, decision["decision"], market=market)
-    print("council:", council["summary"])
+    print("council:", council["summary"], flush=True)
 
     # if the council disagrees with the rules a human should check it
     if council["decision"] != decision["decision"]:
@@ -95,16 +106,20 @@ def run_committee(app_id, application):
         decision["reasons"].append(f"the council voted {council['decision']} which disagrees with the rules")
 
     # 4 gemini writes the memo
-    summary = write_memo(affordability, valuation, decision, market)
+    # if gemini is down we still save the decision just without the written summary
+    try:
+        summary = write_memo(affordability, valuation, decision, market, verbose)
+    except Exception as error:
+        summary = f"credit memo could not be written: {error}"
 
     # 5 save the results to firestore so the web portal can show them
     memo = make_credit_memo(app_id, affordability, valuation, decision, summary, market)
     memo["council"] = council
     path = save_log(memo)
-    print("saved to firestore at", save_to_firestore(app_id, memo, council_logs(council)))
+    print("saved to firestore at", save_to_firestore(app_id, memo, council_logs(council)), flush=True)
 
-    print("\n strategists decision:", decision["decision"], "confidence:", decision["confidence"])
-    print(" credit memo saved to", path)
+    print("strategists decision:", decision["decision"], "confidence:", decision["confidence"], flush=True)
+    print("credit memo saved to", path, flush=True)
     return memo
 
 
@@ -113,4 +128,4 @@ def run_committee(app_id, application):
 if __name__ == "__main__":
     test_application = dict(income=100000, debts=1000, deposit=110000, propertyValue=1000000,
                             termYears=30, isFirstTime=True, adults=1, children=0)
-    run_committee("Yor8jXFsTgscYZ5QM8K5", test_application)
+    run_committee("Yor8jXFsTgscYZ5QM8K5", test_application, verbose=True)

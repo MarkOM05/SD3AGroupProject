@@ -5,7 +5,10 @@
 import joblib
 import pandas as pd
 
-from data import BER_SCORE
+BER_SCORE = {
+    "G": 1, "F": 2, "E2": 3, "E1": 4, "D2": 5, "D1": 6, "C3": 7, "C2": 8,
+    "C1": 9, "B3": 10, "B2": 11, "B1": 12, "A3": 13, "A2": 14, "A1": 15,
+}
 
 # how far the asking price can be from the models estimate and still count as fair
 # the model is about 20% off on average so anything inside that is too close to call

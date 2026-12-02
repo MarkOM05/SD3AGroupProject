@@ -72,16 +72,29 @@ def run_council(affordability, valuation, rules_decision, models=None, market=No
     models = models or make_models()
     question = make_question(affordability, valuation, market)
 
-    with ThreadPoolExecutor() as pool:
-        jobs = {name: pool.submit(ask_model, name, llm, question) for name, llm in models.items()}
-        votes = []
-        for name, job in jobs.items():
-            try:
-                votes.append(job.result(timeout=TIMEOUT))
-            except Exception:
-                votes.append({"model": name, "vote": None, "reply": "timed out"})
+    # no "with" block here: its exit waits for every thread, so a hung model would ignore TIMEOUT
+    pool = ThreadPoolExecutor(max_workers=len(models))
+    jobs = {name: pool.submit(ask_model, name, llm, question) for name, llm in models.items()}
+    votes = []
+    for name, job in jobs.items():
+        try:
+            votes.append(job.result(timeout=TIMEOUT))
+        except Exception:
+            votes.append({"model": name, "vote": None, "reply": "timed out"})
+    pool.shutdown(wait=False)
 
     decision, summary = count_votes(votes, rules_decision)
+
+    decision, summary = count_votes(votes, rules_decision)
+
+    # print each vote so it shows in the render logs, search for COUNCIL to find them
+    print(f"COUNCIL rules={rules_decision} decision={decision} | {summary}")
+    for vote in votes:
+        reason = vote["reply"].strip().replace("\n", " ")[:300]
+        print(f"COUNCIL   {vote['model']}: {vote['vote']} | {reason}")
+
+    return {"decision": decision, "summary": summary, "votes": votes}
+
     return {"decision": decision, "summary": summary, "votes": votes}
 
 

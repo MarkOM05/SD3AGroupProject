@@ -10,6 +10,7 @@ import store
 from store import SERVER_TIMESTAMP, db, require_role
 from affordibility import check_affordability
 from affordibility_agent import run_affordability_agent
+from underwriting_agent import run_underwriting
 
 import stripe
 
@@ -44,11 +45,35 @@ PRICES = {
 def health():
     return {"status": "ok"}
 
+def deliberate_application(application_id, form):
+    ref = db.collection("applications").document(application_id)
+    ref.update({"status": "Under Review"})
+    try:
+        prop = form.get("property") or {}
+        memo = run_underwriting(
+            application_id,
+            income=form["income"],
+            debts=form.get("debts", 0),
+            deposit=form["deposit"],
+            termYears=form.get("termYears", 30),
+            county=prop.get("county"),
+            sizeSqm=prop.get("sizeSqm"),
+            bedrooms=prop.get("bedrooms"),
+            type=prop.get("type"),
+            berRating=prop.get("berRating"),
+            askingPrice=prop.get("askingPrice") or form["propertyValue"],
+        )
+        ref.update({"status": "Decision Made", "agentDecision": memo["decision"]})
+    except Exception as error:
+        # background errors dont reach the app so record them on the application
+        print(f"deliberation failed for {application_id}: {error}")
+        ref.update({"status": "Needs Manual Review", "agentError": str(error)})
+
 
 # ---------- applications ----------
 
 @app.post("/applications", status_code=201)
-def create_application(form: ApplicationForm, authorization: Optional[str] = Header(None)):
+def create_application(form: ApplicationForm, background_tasks: BackgroundTasks, authorization: Optional[str] = Header(None)):
     borrower_id = require_role(authorization, "borrower")
 
     try:
@@ -56,14 +81,18 @@ def create_application(form: ApplicationForm, authorization: Optional[str] = Hea
     except store.NoBrokersAvailable:
         raise HTTPException(status_code=503, detail="No brokers available")
 
+    data = form.model_dump()
     _, ref = db.collection("applications").add({
-        **form.model_dump(),
+        **data,
         "borrowerId": borrower_id,
         "assignedBrokerId": broker_id,
         "status": "Submitted",
         "createdAt": SERVER_TIMESTAMP,
     })
-    return {"applicationId": ref.id}
+
+    background_tasks.add_task(deliberate_application, ref.id, data)
+
+    return {"Application Success!"}
 
 @app.post("/valuation")
 def valuation(body: PropertySpec, authorization: Optional[str] = Header(None)):
