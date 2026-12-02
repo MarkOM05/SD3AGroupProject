@@ -36,11 +36,14 @@ def ltv_band(ltv):
 
 
 # the fields the ai engine adds onto the application
+# valuation is None when the app didnt send the property details so those fields stay empty
 def application_fields(memo):
+    valuation = memo["valuation"] or {}
+    ltv = valuation.get("ltv")
     return {
-        "mlValuation": memo["valuation"]["mlValuation"],
-        "ltv": memo["valuation"]["ltv"],
-        "ltvBand": ltv_band(memo["valuation"]["ltv"]),
+        "mlValuation": valuation.get("mlValuation"),
+        "ltv": ltv,
+        "ltvBand": ltv_band(ltv) if ltv is not None else None,
         "decision": DECISION_NAMES[memo["decision"]],
         "creditMemo": memo["summary"],
         "status": "AI Deliberated",
@@ -49,6 +52,8 @@ def application_fields(memo):
 
 # one log for each agent plus one for each council vote
 def agent_logs(memo, council_logs):
+    valuation = memo["valuation"]
+    market = memo["market"]
     logs = {
         "affordability": {
             "agentName": "Affordability",
@@ -60,9 +65,18 @@ def agent_logs(memo, council_logs):
         "valuation": {
             "agentName": "Valuation",
             "modelUsed": "ml:random-forest",
-            "reasoning": "\n".join(memo["valuation"]["reasons"]),
-            "output": memo["valuation"],
-            "confidence": 0.8,  # the model is about 20% off on average
+            "reasoning": "\n".join(valuation["reasons"]) if valuation
+                         else "the application has no property details so the property couldnt be valued",
+            "output": valuation or {},
+            "confidence": 0.8 if valuation else 0.0,  # the model is about 20% off on average
+        },
+        "market": {
+            "agentName": "MarketMacro",
+            "modelUsed": "ecb-data + gemini:gemini-3.5-flash-lite",
+            "reasoning": (market.get("summary") or "\n".join(market["reasons"])) if market
+                         else "the ecb rates couldnt be reached so market conditions werent checked",
+            "output": market or {},
+            "confidence": 0.9 if market else 0.0,  # official ecb figures
         },
         "strategist": {
             "agentName": "UnderwritingStrategist",

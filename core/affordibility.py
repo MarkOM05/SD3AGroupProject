@@ -9,10 +9,11 @@ MAX_LTV = 0.90             # the loan can be at most 90% of the price, 10% depos
 # lenders own rules, assumptions not concrete
 STRESS_BUFFER = 2.0          # test repayments at the interest rate plus 2 percentage points
 MAX_REPAYMENT_SHARE = 0.35   # stressed repayment and debts at most 35% of net income
-LIVING_COSTS = 1100          # € per month for the household
+LIVING_COSTS = 1100          # € per month for one adult
+LIVING_COSTS_PER_CHILD = 450 # € per month for each child
 
 # defaults for things the user doesn't enter
-DEFAULT_INTEREST_RATE = 3.8     # % a year, update to current typical rates
+DEFAULT_INTEREST_RATE = 3.8     # % a year, only used if the market agent cant get the current rate
 ASSUME_FIRST_TIME_BUYER = True
 
 # rough Irish tax figures for a single PAYE employee, used to estimate net income
@@ -62,14 +63,18 @@ def estimate_net_monthly_income(gross_income):
 
 
 # money left each month after debts and living costs, before the mortgage
-def disposable_income(net_monthly_income, monthly_debts):
-    return net_monthly_income - monthly_debts - LIVING_COSTS
+def disposable_income(net_monthly_income, monthly_debts, adults=1, children=0):
+    living_costs = adults * LIVING_COSTS + children * LIVING_COSTS_PER_CHILD
+    return net_monthly_income - monthly_debts - living_costs
 
 
-def check_affordability(income, debts, deposit, propertyValue, termYears):
+# isFirstTime adults children and interest_rate are optional so the /affordability endpoint still works without them
+# interest_rate comes from the market agent when it has the current rate
+def check_affordability(income, debts, deposit, propertyValue, termYears,
+                        isFirstTime=ASSUME_FIRST_TIME_BUYER, adults=1, children=0,
+                        interest_rate=DEFAULT_INTEREST_RATE):
     # income = gross yearly income, debts = monthly debt repayments
-    interest_rate = DEFAULT_INTEREST_RATE
-    first_time_buyer = ASSUME_FIRST_TIME_BUYER
+    first_time_buyer = isFirstTime
     net_monthly_income = estimate_net_monthly_income(income)
 
     loan = propertyValue - deposit
@@ -95,7 +100,7 @@ def check_affordability(income, debts, deposit, propertyValue, termYears):
 
     # check 3 stress test, can they still pay if rates rose 2 points
     repayment = monthly_repayment(loan, interest_rate, termYears)
-    stressed_rate = interest_rate + STRESS_BUFFER
+    stressed_rate = round(interest_rate + STRESS_BUFFER, 2)
     stressed = monthly_repayment(loan, stressed_rate, termYears)
     share = (stressed + debts) / net_monthly_income
     if share <= MAX_REPAYMENT_SHARE:
@@ -107,7 +112,7 @@ def check_affordability(income, debts, deposit, propertyValue, termYears):
         passed = False
 
     # check 4 money left over after living costs, debts and the stressed repayment
-    left_over = disposable_income(net_monthly_income, debts) - stressed
+    left_over = disposable_income(net_monthly_income, debts, adults, children) - stressed
     if left_over >= 0:
         reasons.append(f"PASS: €{left_over:,.0f}/month left after living costs, debts "
                        f"and stressed repayments")
@@ -126,7 +131,7 @@ def check_affordability(income, debts, deposit, propertyValue, termYears):
             f"Interest rate of {interest_rate}%",
             "First-time buyer" if first_time_buyer else "Not a first-time buyer",
             f"Estimated take-home pay of €{net_monthly_income:,.0f}/month (single person, PAYE)",
-            f"Living costs of €{LIVING_COSTS:,}/month",
+            f"Living costs of €{adults * LIVING_COSTS + children * LIVING_COSTS_PER_CHILD:,}/month",
         ],
     }
 

@@ -25,10 +25,11 @@ def make_models():
 
 
 # the same question for every model
-def make_question(affordability, valuation):
+def make_question(affordability, valuation, market=None):
     return (f"You are on a mortgage credit committee at an Irish bank.\n\n"
             f"Affordability result: {affordability}\n\n"
             f"Valuation result: {valuation}\n\n"
+            f"Market result: {market}\n\n"
             f"Vote APPROVE, REFER or DECLINE. REFER means a human underwriter should check it.\n"
             f"Reply with the vote on the first line then one sentence explaining why.")
 
@@ -66,9 +67,10 @@ def ask_model(name, llm, question):
 
 
 # asks all 3 at the same time then counts the votes
-def run_council(affordability, valuation, rules_decision, models=None):
+# market is optional so the council still works without the market agent
+def run_council(affordability, valuation, rules_decision, models=None, market=None):
     models = models or make_models()
-    question = make_question(affordability, valuation)
+    question = make_question(affordability, valuation, market)
 
     with ThreadPoolExecutor() as pool:
         jobs = {name: pool.submit(ask_model, name, llm, question) for name, llm in models.items()}
@@ -81,6 +83,7 @@ def run_council(affordability, valuation, rules_decision, models=None):
 
     decision, summary = count_votes(votes, rules_decision)
     return {"decision": decision, "summary": summary, "votes": votes}
+
 
 # turns the votes into agent logs with the fields from docs/schema.md
 def council_logs(council):
