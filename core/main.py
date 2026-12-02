@@ -49,18 +49,19 @@ def deliberate_application(application_id, form):
     ref = db.collection("applications").document(application_id)
     ref.update({"status": "Under Review"})
     try:
+        prop = form.get("property") or {}
         memo = run_underwriting(
             application_id,
             income=form["income"],
             debts=form.get("debts", 0),
             deposit=form["deposit"],
             termYears=form.get("termYears", 30),
-            county=form["county"],
-            sizeSqm=form["sizeSqm"],
-            bedrooms=form["bedrooms"],
-            type=form["type"],
-            berRating=form["berRating"],
-            askingPrice=form["askingPrice"],
+            county=prop.get("county"),
+            sizeSqm=prop.get("sizeSqm"),
+            bedrooms=prop.get("bedrooms"),
+            type=prop.get("type"),
+            berRating=prop.get("berRating"),
+            askingPrice=prop.get("askingPrice") or form["propertyValue"],
         )
         ref.update({"status": "Decision Made", "agentDecision": memo["decision"]})
     except Exception as error:

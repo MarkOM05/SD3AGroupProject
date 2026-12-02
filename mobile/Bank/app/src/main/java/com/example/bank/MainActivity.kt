@@ -98,7 +98,8 @@ data class ApplicationForm(
     val propertyValue: Int,
     val adults: Int,
     val children: Int,
-    val isFirstTime: Boolean
+    val isFirstTime: Boolean,
+    val property: PropertyPayload? = null
 )
 
 data class AffordabilityResponse(
@@ -626,6 +627,13 @@ fun Affordability(
     var numAdults by remember { mutableStateOf("1") }
     var numChildren by remember { mutableStateOf("0") }
 
+    // property details, same dropdowns as the fair price checker
+    var county by remember { mutableStateOf(COUNTIES.first()) }
+    var sizeSqm by remember { mutableStateOf("") }
+    var bedrooms by remember { mutableStateOf("") }
+    var propertyType by remember { mutableStateOf(PROPERTY_TYPES.first()) }
+    var ber by remember { mutableStateOf(BER_VALUES.first()) }
+
     var isChecking by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var responseText by remember { mutableStateOf<String?>(null) }
@@ -674,7 +682,8 @@ fun Affordability(
 
         OutlinedTextField(
             value = income, onValueChange = { income = it },
-            label = { Text("Net Monthly Income (€)") },
+            // the backend treats this as gross yearly income
+            label = { Text("Gross Yearly Income (€)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
@@ -695,7 +704,7 @@ fun Affordability(
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = propertyValue, onValueChange = { propertyValue = it },
-            label = { Text("Property Value (€)") },
+            label = { Text("Property Value / Asking Price (€)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
@@ -705,6 +714,51 @@ fun Affordability(
             label = { Text("Mortgage Term (Years)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(16.dp))
+
+        // --- PROPERTY DETAILS ---
+        // only needed for the full application, the quick affordability check ignores them
+        Text("Property Details", fontWeight = FontWeight.Bold, color = primaryColor)
+        Spacer(Modifier.height(8.dp))
+
+        CustomDropdown(
+            label = "County",
+            selectedOption = county,
+            options = COUNTIES,
+            onOptionSelected = { county = it },
+            textColor = textColor
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = sizeSqm, onValueChange = { sizeSqm = it },
+            label = { Text("Floor area (m²)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = bedrooms, onValueChange = { bedrooms = it },
+            label = { Text("Bedrooms") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        CustomDropdown(
+            label = "Property Type",
+            selectedOption = propertyType,
+            options = PROPERTY_TYPES,
+            onOptionSelected = { propertyType = it },
+            textColor = textColor
+        )
+        Spacer(Modifier.height(8.dp))
+        CustomDropdown(
+            label = "BER Rating",
+            selectedOption = ber,
+            options = BER_VALUES,
+            onOptionSelected = { ber = it },
+            textColor = textColor
         )
 
         Spacer(Modifier.height(24.dp))
@@ -766,27 +820,46 @@ fun Affordability(
                 val termInt = term.toIntOrNull() ?: 30
                 val adultsInt = numAdults.toIntOrNull() ?: 1
                 val childrenInt = numChildren.toIntOrNull() ?: 0
+                val sizeVal = sizeSqm.toIntOrNull()
+                val bedVal = bedrooms.toIntOrNull()
 
-                if (incomeInt == null || depositInt == null || propValInt == null) {
-                    errorMsg = "Please fill all financial fields correctly."
-                    return@Button
+                when {
+                    incomeInt == null || depositInt == null || propValInt == null -> {
+                        errorMsg = "Please fill all financial fields correctly."; return@Button
+                    }
+                    sizeVal == null || sizeVal <= 0 -> {
+                        errorMsg = "Floor area must be a positive number"; return@Button
+                    }
+                    bedVal == null || bedVal < 0 -> {
+                        errorMsg = "Bedrooms must be 0 or more"; return@Button
+                    }
                 }
 
                 errorMsg = null
                 scope.launch {
                     isSubmitting = true
                     try {
-                        // 2. Submit Application
+                        // the property value doubles as the asking price so the user only types it once
+                        val property = PropertyPayload(
+                            county = county,
+                            sizeSqm = sizeVal!!,
+                            bedrooms = bedVal!!,
+                            type = propertyType,
+                            berRating = ber,
+                            askingPrice = propValInt!!
+                        )
+
                         val form = ApplicationForm(
                             loanType = "Mortgage",
-                            income = incomeInt,
+                            income = incomeInt!!,
                             debts = debtInt,
-                            deposit = depositInt,
+                            deposit = depositInt!!,
                             termYears = termInt.coerceIn(1, 40),
                             propertyValue = propValInt,
                             adults = adultsInt,
                             children = childrenInt,
-                            isFirstTime = isFirstTimeBuyer
+                            isFirstTime = isFirstTimeBuyer,
+                            property = property
                         )
 
                         val token = FirebaseAuth.getInstance().currentUser!!.getIdToken(false).await().token
