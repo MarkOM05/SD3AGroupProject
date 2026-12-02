@@ -95,7 +95,18 @@ data class ApplicationForm(
     val debts: Int,
     val deposit: Int,
     val termYears: Int,
-    val propertyValue: Int
+    val propertyValue: Int,
+    val adults: Int,
+    val children: Int,
+    val isFirstTime: Boolean,
+    val property: PropertyPayload? = null
+)
+
+data class AffordabilityResponse(
+    val affordable: Boolean,
+    val dti: Double,
+    val ltv: Double,
+    // and whatever else there is??
 )
 
 data class PropertySpec(
@@ -139,7 +150,7 @@ interface BankApi {
     @POST("/valuation")
     suspend fun valuation(@Body spec: PropertySpec): ValuationResponse
     @POST("/affordability")
-    suspend fun affordability(@Body input: AffordabilityIn): String
+    suspend fun affordability(@Body input: AffordabilityIn): String //I NEVER KNOW IS IT STRING OR AFFORDRESPONSE
 
     @POST("/applications/{app_id}/deliberate")
     suspend fun deliberate(@Path("app_id") appId: String): String
@@ -473,10 +484,9 @@ fun LoginScreen(
             modifier = Modifier.fillMaxWidth().height(50.dp),
             enabled = !isLoading
         ) {
-            if (isLoading) CircularProgressIndicator(
-                modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
-            ) else Text("Login")
+            Text(if (isLoading) "Logging in..." else "Login", color = textColor)
         }
+
         Spacer(Modifier.height(16.dp))
 
         OutlinedButton(
@@ -588,11 +598,7 @@ fun SignupScreen(
             modifier = Modifier.fillMaxWidth().height(50.dp),
             enabled = !isLoading
         ) {
-            if (isLoading) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-            } else {
-                Text("Sign Up")
-            }
+            Text(if (isLoading) "Creating account..." else "Sign Up", color = textColor)
         }
         Spacer(Modifier.height(16.dp))
         TextButton(onClick = { navController.popBackStack() }) {
@@ -617,23 +623,24 @@ fun Affordability(
     var deposit by remember { mutableStateOf("") }
     var propertyValue by remember { mutableStateOf("") }
     var term by remember { mutableStateOf("30") }
-
     var isFirstTimeBuyer by remember { mutableStateOf(true) }
     var numAdults by remember { mutableStateOf("1") }
     var numChildren by remember { mutableStateOf("0") }
 
-    var isLoading by remember { mutableStateOf(false) }
+    // property details, same dropdowns as the fair price checker
+    var county by remember { mutableStateOf(COUNTIES.first()) }
+    var sizeSqm by remember { mutableStateOf("") }
+    var bedrooms by remember { mutableStateOf("") }
+    var propertyType by remember { mutableStateOf(PROPERTY_TYPES.first()) }
+    var ber by remember { mutableStateOf(BER_VALUES.first()) }
+
+    var isChecking by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
     var responseText by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    val incomeInt = income.toIntOrNull()
-    val debtInt = monthlyDebt.toIntOrNull() ?: 0
-    val depositInt = deposit.toIntOrNull()
-    val propertyValueInt = propertyValue.toIntOrNull()
-    val termInt = term.toIntOrNull() ?: 30
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
@@ -675,7 +682,8 @@ fun Affordability(
 
         OutlinedTextField(
             value = income, onValueChange = { income = it },
-            label = { Text("Net Monthly Income (€)") },
+            // the backend treats this as gross yearly income
+            label = { Text("Gross Yearly Income (€)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
@@ -696,7 +704,7 @@ fun Affordability(
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = propertyValue, onValueChange = { propertyValue = it },
-            label = { Text("Property Value (€)") },
+            label = { Text("Property Value / Asking Price (€)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
@@ -706,6 +714,51 @@ fun Affordability(
             label = { Text("Mortgage Term (Years)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(16.dp))
+
+        // --- PROPERTY DETAILS ---
+        // only needed for the full application, the quick affordability check ignores them
+        Text("Property Details", fontWeight = FontWeight.Bold, color = primaryColor)
+        Spacer(Modifier.height(8.dp))
+
+        CustomDropdown(
+            label = "County",
+            selectedOption = county,
+            options = COUNTIES,
+            onOptionSelected = { county = it },
+            textColor = textColor
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = sizeSqm, onValueChange = { sizeSqm = it },
+            label = { Text("Floor area (m²)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = bedrooms, onValueChange = { bedrooms = it },
+            label = { Text("Bedrooms") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        CustomDropdown(
+            label = "Property Type",
+            selectedOption = propertyType,
+            options = PROPERTY_TYPES,
+            onOptionSelected = { propertyType = it },
+            textColor = textColor
+        )
+        Spacer(Modifier.height(8.dp))
+        CustomDropdown(
+            label = "BER Rating",
+            selectedOption = ber,
+            options = BER_VALUES,
+            onOptionSelected = { ber = it },
+            textColor = textColor
         )
 
         Spacer(Modifier.height(24.dp))
@@ -722,8 +775,6 @@ fun Affordability(
                 val depositInt = deposit.toIntOrNull()
                 val propValInt = propertyValue.toIntOrNull()
                 val termInt = term.toIntOrNull() ?: 30
-                val adultsInt = numAdults.toIntOrNull() ?: 1
-                val childrenInt = numChildren.toIntOrNull() ?: 0
 
                 if (incomeInt == null || depositInt == null || propValInt == null) {
                     errorMsg = "Please fill all financial fields correctly."
@@ -732,9 +783,8 @@ fun Affordability(
 
                 errorMsg = null
                 scope.launch {
-                    isLoading = true
+                    isChecking = true
                     try {
-                        // 1. Check Affordability (API matches this data model perfectly)
                         val affordInput = AffordabilityIn(
                             income = incomeInt,
                             debts = debtInt,
@@ -742,17 +792,75 @@ fun Affordability(
                             propertyValue = propValInt,
                             termYears = termInt
                         )
-                        val affordRes = RetrofitClient.api.affordability(affordInput)
-                        responseText = affordRes
+                        val response = RetrofitClient.api.affordability(affordInput)
+                        responseText = response
 
-                        // 2. Submit Application
+                    } catch (e: Exception) {
+                        errorMsg = "API error: ${e.message}"
+                    } finally {
+                        isChecking = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+            enabled = !isChecking
+        ) {
+            Text(if (isChecking) "Checking..." else "Check Affordability", color = textColor)
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Button(
+            onClick = {
+                val incomeInt = income.toIntOrNull()
+                val debtInt = monthlyDebt.toIntOrNull() ?: 0
+                val depositInt = deposit.toIntOrNull()
+                val propValInt = propertyValue.toIntOrNull()
+                val termInt = term.toIntOrNull() ?: 30
+                val adultsInt = numAdults.toIntOrNull() ?: 1
+                val childrenInt = numChildren.toIntOrNull() ?: 0
+                val sizeVal = sizeSqm.toIntOrNull()
+                val bedVal = bedrooms.toIntOrNull()
+
+                when {
+                    incomeInt == null || depositInt == null || propValInt == null -> {
+                        errorMsg = "Please fill all financial fields correctly."; return@Button
+                    }
+                    sizeVal == null || sizeVal <= 0 -> {
+                        errorMsg = "Floor area must be a positive number"; return@Button
+                    }
+                    bedVal == null || bedVal < 0 -> {
+                        errorMsg = "Bedrooms must be 0 or more"; return@Button
+                    }
+                }
+
+                errorMsg = null
+                scope.launch {
+                    isSubmitting = true
+                    try {
+                        // the property value doubles as the asking price so the user only types it once
+                        val property = PropertyPayload(
+                            county = county,
+                            sizeSqm = sizeVal!!,
+                            bedrooms = bedVal!!,
+                            type = propertyType,
+                            berRating = ber,
+                            askingPrice = propValInt!!
+                        )
+
                         val form = ApplicationForm(
                             loanType = "Mortgage",
-                            income = incomeInt,
+                            income = incomeInt!!,
                             debts = debtInt,
-                            deposit = depositInt,
+                            deposit = depositInt!!,
                             termYears = termInt.coerceIn(1, 40),
-                            propertyValue = propValInt)
+                            propertyValue = propValInt,
+                            adults = adultsInt,
+                            children = childrenInt,
+                            isFirstTime = isFirstTimeBuyer,
+                            property = property
+                        )
 
                         val token = FirebaseAuth.getInstance().currentUser!!.getIdToken(false).await().token
                         val res = RetrofitClient.api.createApplication("Bearer $token", form)
@@ -765,16 +873,15 @@ fun Affordability(
                     } catch (e: Exception) {
                         errorMsg = "Error: ${e.message}"
                     } finally {
-                        isLoading = false
+                        isSubmitting = false
                     }
                 }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
             colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
-            enabled = !isLoading
+            enabled = !isSubmitting
         ) {
-            if (isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
-            else Text("Submit Application")
+            Text(if (isSubmitting) "Submitting..." else "Submit Full Application", color = textColor)
         }
 
         responseText?.let { raw ->
@@ -922,9 +1029,7 @@ fun FairPriceCheckerScreen(
             modifier = Modifier.fillMaxWidth().height(50.dp),
             colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
         ) {
-            if (isLoading) CircularProgressIndicator(
-                modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
-            ) else Text("Check Price")
+            Text(if (isLoading) "Checking..." else "Check Price", color = textColor)
         }
 
         Spacer(Modifier.height(24.dp))
@@ -1019,9 +1124,7 @@ fun PaymentsScreen(
         }
 
         if (isLoading) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = primaryColor)
-            }
+            Text("Loading payments...", color = textColor)
         } else if (pendingPayments.isEmpty()) {
             Text("No pending payments! You're all caught up.", color = textColor)
         } else {
