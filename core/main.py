@@ -10,8 +10,7 @@ import store
 from store import SERVER_TIMESTAMP, db, require_role
 from affordibility import check_affordability
 from affordibility_agent import run_affordability_agent
-from underwriting_agent import run_underwriting
-
+from underwriting_agent import run_committee
 import stripe
 
 from models import (
@@ -48,26 +47,16 @@ def health():
 def deliberate_application(application_id, form):
     ref = db.collection("applications").document(application_id)
     ref.update({"status": "Under Review"})
+    print(f"[{application_id}] deliberation started", flush=True)
     try:
-        prop = form.get("property") or {}
-        memo = run_underwriting(
-            application_id,
-            income=form["income"],
-            debts=form.get("debts", 0),
-            deposit=form["deposit"],
-            termYears=form.get("termYears", 30),
-            county=prop.get("county"),
-            sizeSqm=prop.get("sizeSqm"),
-            bedrooms=prop.get("bedrooms"),
-            type=prop.get("type"),
-            berRating=prop.get("berRating"),
-            askingPrice=prop.get("askingPrice") or form["propertyValue"],
-        )
+        memo = run_committee(application_id, form)
         ref.update({"status": "Decision Made", "agentDecision": memo["decision"]})
     except Exception as error:
         # background errors dont reach the app so record them on the application
-        print(f"deliberation failed for {application_id}: {error}")
-        ref.update({"status": "Needs Manual Review", "agentError": str(error)})
+        import traceback
+        print(f"[{application_id}] deliberation failed: {error!r}", flush=True)
+        traceback.print_exc()
+        ref.update({"status": "Needs Manual Review", "agentError": repr(error)})
 
 
 # ---------- applications ----------
