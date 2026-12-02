@@ -145,7 +145,7 @@ def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header
         "applicationId": app_id,
         "borrowerId": application["borrowerId"],
         "underwriterId": underwriter_id,
-        "loanType": application["loanType"],
+        "loanType": "Mortgage",
         "income": application["income"],
         "debts": application["debts"],
         "deposit": application["deposit"],
