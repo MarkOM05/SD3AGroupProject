@@ -255,7 +255,7 @@ def create_payment_intent(body: CheckoutRequest, authorization: Optional[str] = 
         raise HTTPException(400, "Unknown purpose")
 
     app_doc = db.collection("applications").document(body.applicationId).get()
-    if not app_doc.exists or app_doc.get("userId") != uid:
+    if not app_doc.exists or app_doc.get("borrowerId") != uid:
         raise HTTPException(403, "Not your application")
 
     intent = stripe.PaymentIntent.create(
@@ -276,7 +276,7 @@ def create_payment_intent(body: CheckoutRequest, authorization: Optional[str] = 
         "provider": "stripe",
         "purpose": body.purpose,
         "applicationId": body.applicationId,
-        "userId": uid,
+        "borrowerId": uid,
         "status": "pending",
         "stripePaymentIntentId": intent.id,
         "updatedAt": store.SERVER_TIMESTAMP,
