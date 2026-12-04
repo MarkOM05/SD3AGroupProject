@@ -240,6 +240,10 @@ data class LoanStatusView(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PaymentConfiguration.init(
+            applicationContext,
+            "pk_test_51UUIWRCPs2UWh2CjJRtml8dddBIskb7XEL9WpJuxN1AqwqNDwRXVMFPrKrOLNgHUvoZzpkZuWCvGvU9ZFUaCqBW700umcKHdxg"
+        )
         enableEdgeToEdge()
         setContent {
             BankTheme(darkTheme = isDarkMode) {
@@ -1086,8 +1090,28 @@ fun PaymentsScreen(
     var pendingPayments by remember { mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var payingAppId by remember { mutableStateOf<String?>(null) }  // which card is waiting on stripe
 
     val uid = FirebaseAuth.getInstance().currentUser?.uid
+
+    // stripe has to set up the payment sheet when the screen is first built
+    // making it inside onClick is what caused the LifecycleOwner error
+    // one sheet for the whole screen, every card's button reuses it
+    val paymentSheet = PaymentSheet.Builder { result ->
+        payingAppId = null
+        when (result) {
+            is PaymentSheetResult.Completed -> {
+                // the card disappears once the stripe webhook marks the payment succeeded
+                Toast.makeText(context, "Payment successful", Toast.LENGTH_SHORT).show()
+            }
+            is PaymentSheetResult.Canceled -> {
+                Toast.makeText(context, "Payment cancelled", Toast.LENGTH_SHORT).show()
+            }
+            is PaymentSheetResult.Failed -> {
+                Toast.makeText(context, "Payment failed: ${result.error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }.build()
 
     DisposableEffect(uid) {
         if (uid == null) {
@@ -1153,56 +1177,37 @@ fun PaymentsScreen(
 
                         Button(
                             onClick = {
-                                val activity = context.findActivity()
-                                if (activity == null) return@Button
-
-                                PaymentConfiguration.init(
-                                    context,
-                                    "pk_test_51UUIWRCPs2UWh2CjJRtml8dddBIskb7XEL9WpJuxN1AqwqNDwRXVMFPrKrOLNgHUvoZzpkZuWCvGvU9ZFUaCqBW700umcKHdxg"
-                                )
-
+                                payingAppId = appId
                                 scope.launch {
                                     try {
                                         val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
                                             ?: return@launch
 
-                                        // 1. Call backend
+                                        // 1. the backend makes the stripe payment intent
                                         val response = RetrofitClient.api.createPaymentIntent(
                                             "Bearer $token",
                                             CreatePaymentIntentRequest(appId, purpose)
                                         )
 
-                                        // 2. Extract the string from the object
-                                        val clientSecret = response.clientSecret
-
-                                        // 3. Launch Stripe
-                                        val paymentSheet = PaymentSheet.Builder { result ->
-                                            when (result) {
-                                                is PaymentSheetResult.Completed -> {
-                                                    Toast.makeText(context, "Payment successful", Toast.LENGTH_SHORT).show()
-                                                }
-                                                is PaymentSheetResult.Canceled -> {
-                                                    Toast.makeText(context, "Payment cancelled", Toast.LENGTH_SHORT).show()
-                                                }
-                                                is PaymentSheetResult.Failed -> {
-                                                    Toast.makeText(context, "Payment failed: ${result.error.message}", Toast.LENGTH_LONG).show()
-                                                }
-                                            }
-                                        }.build(activity)
-
+                                        // 2. show the sheet that was made when the screen was built
                                         paymentSheet.presentWithPaymentIntent(
-                                            paymentIntentClientSecret = clientSecret,
+                                            paymentIntentClientSecret = response.clientSecret,
                                             configuration = PaymentSheet.Configuration("AL Agentic Lender")
                                         )
                                     } catch (e: Exception) {
+                                        payingAppId = null
                                         Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
                                     }
                                 }
                             },
+                            enabled = payingAppId == null,  // stops a double tap making two intents
                             modifier = Modifier.fillMaxWidth().height(40.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
                         ) {
-                            Text("Pay €%.2f".format(amount / 100.0))
+                            Text(
+                                if (payingAppId == appId) "Opening payment..."
+                                else "Pay €%.2f".format(amount / 100.0)
+                            )
                         }
                     }
                 }
