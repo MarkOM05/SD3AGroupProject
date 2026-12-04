@@ -248,7 +248,7 @@ def stress_test(body: StressTestCreate):
 
 @app.post("/payments/create-intent")
 def create_payment_intent(body: CheckoutRequest, authorization: Optional[str] = Header(None)):
-    uid = require_role(authorization, "applicant")  # use whichever role pays
+    uid = require_role(authorization, "borrower")  # use whichever role pays
 
     amount = PRICES.get(body.purpose)
     if amount is None:
@@ -269,7 +269,8 @@ def create_payment_intent(body: CheckoutRequest, authorization: Optional[str] = 
         },
     )
 
-    db.collection("payments").document(intent.id).set({
+    # attach the stripe intent to the pending payment made with the application
+    db.collection("payments").document(payment_id(body.applicationId, body.purpose)).set({
         "amount": amount,
         "currency": "eur",
         "provider": "stripe",
@@ -278,21 +279,19 @@ def create_payment_intent(body: CheckoutRequest, authorization: Optional[str] = 
         "userId": uid,
         "status": "pending",
         "stripePaymentIntentId": intent.id,
-        "createdAt": store.SERVER_TIMESTAMP,
-    })
+        "updatedAt": store.SERVER_TIMESTAMP,
+    }, merge=True)
 
     return {"clientSecret": intent.client_secret}
 
 
 def update_payment(intent: dict, status: str):
-    ref = db.collection("payments").document(intent["id"])
-    ref.set({
-        "status": status,
-        "updatedAt": store.SERVER_TIMESTAMP,
-    }, merge=True)
+    meta = intent["metadata"]
+    ref = db.collection("payments").document(payment_id(meta["applicationId"], meta["purpose"]))
+    ref.set({"status": status, "updatedAt": store.SERVER_TIMESTAMP}, merge=True)
 
-    if status == "succeeded" and intent["metadata"].get("purpose") == "fast_track_appraisal":
-        db.collection("applications").document(intent["metadata"]["applicationId"]).set(
+    if status == "succeeded" and meta.get("purpose") == "fast_track_appraisal":
+        db.collection("applications").document(meta["applicationId"]).set(
             {"fastTrack": True}, merge=True
         )
 
@@ -309,8 +308,8 @@ async def stripe_webhook(request: Request):
 
     intent = event["data"]["object"]
     if event["type"] == "payment_intent.succeeded":
-        await update_payment(intent, "succeeded")
+        update_payment(intent, "succeeded")
     elif event["type"] == "payment_intent.payment_failed":
-        await update_payment(intent, "failed")
+        update_payment(intent, "failed")
 
     return {"received": True}
