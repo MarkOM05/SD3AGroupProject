@@ -301,7 +301,7 @@ async def stripe_webhook(request: Request):
     payload = await request.body()
     try:
         event = stripe.Webhook.construct_event(
-            payload, request.headers.get("stripe-signature"), os.environ["WEBHOOK_SECRET"]
+            payload, request.headers.get("stripe-signature"), os.environ["WEBHOOK_KEY"]
         )
     except (ValueError, stripe.SignatureVerificationError):
         raise HTTPException(400, "Invalid webhook")
