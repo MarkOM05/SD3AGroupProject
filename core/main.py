@@ -11,6 +11,7 @@ from store import SERVER_TIMESTAMP, db, require_role
 from affordibility import check_affordability
 from affordibility_agent import run_affordability_agent
 from underwriting_agent import run_committee
+from valuation import predict_price
 import stripe
 
 from models import (
@@ -44,13 +45,14 @@ PRICES = {
 def health():
     return {"status": "ok"}
 
+
 def deliberate_application(application_id, form):
     ref = db.collection("applications").document(application_id)
     ref.update({"status": "Under Review"})
     print(f"[{application_id}] deliberation started", flush=True)
     try:
         memo = run_committee(application_id, form)
-        ref.update({"status": "Decision Made", "agentDecision": memo["decision"]})
+        ref.update({"status": "AI Deliberated", "agentDecision": memo["decision"]})
     except Exception as error:
         # background errors dont reach the app so record them on the application
         import traceback
@@ -61,8 +63,14 @@ def deliberate_application(application_id, form):
 
 # ---------- applications ----------
 
+def payment_id(application_id, purpose):
+    # one payment per application and purpose so the other endpoints can find it again
+    return f"{application_id}_{purpose}"
+
+
 @app.post("/applications", status_code=201)
-def create_application(form: ApplicationForm, background_tasks: BackgroundTasks, authorization: Optional[str] = Header(None)):
+def create_application(form: ApplicationForm, background_tasks: BackgroundTasks,
+                       authorization: Optional[str] = Header(None)):
     borrower_id = require_role(authorization, "borrower")
 
     try:
@@ -71,21 +79,53 @@ def create_application(form: ApplicationForm, background_tasks: BackgroundTasks,
         raise HTTPException(status_code=503, detail="No brokers available")
 
     data = form.model_dump()
-    _, ref = db.collection("applications").add({
+    app_ref = db.collection("applications").document()  # makes the id before saving
+    purpose = "fast_track_appraisal"
+    pay_ref = db.collection("payments").document(payment_id(app_ref.id, purpose))
+
+    # save the application and its pending payment together
+    batch = db.batch()
+    batch.set(app_ref, {
         **data,
         "borrowerId": borrower_id,
         "assignedBrokerId": broker_id,
         "status": "Submitted",
         "createdAt": SERVER_TIMESTAMP,
     })
+    batch.set(pay_ref, {
+        "amount": PRICES[purpose],
+        "currency": "eur",
+        "provider": "stripe",
+        "purpose": purpose,
+        "applicationId": app_ref.id,
+        "userId": borrower_id,
+        "status": "pending",
+        "createdAt": SERVER_TIMESTAMP,
+    })
+    batch.commit()
 
-    background_tasks.add_task(deliberate_application, ref.id, data)
+    background_tasks.add_task(deliberate_application, app_ref.id, data)
+    return {"applicationId": app_ref.id, "paymentId": pay_ref.id}
 
-    return {"Application Success!"}
 
 @app.post("/valuation")
 def valuation(body: PropertySpec, authorization: Optional[str] = Header(None)):
-    return {"estimatedPrice": 350000}
+    try:
+        estimate = predict_price(
+            county=body.county,
+            sizeSqm=body.sizeSqm,
+            bedrooms=body.bedrooms,
+            type=body.type,
+            berRating=body.berRating,
+        )
+    except FileNotFoundError:
+        # the joblib files arent on the server yet
+        raise HTTPException(status_code=503, detail="Valuation model not available")
+    except Exception as error:
+        print(f"valuation failed: {error!r}", flush=True)
+        raise HTTPException(status_code=500, detail="Valuation failed")
+
+    return {"estimatedPrice": round(estimate)}
 
 
 APPROVABLE = {"Applied", Status.submitted.value, Status.ai_deliberated.value}
@@ -105,7 +145,7 @@ def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header
         "applicationId": app_id,
         "borrowerId": application["borrowerId"],
         "underwriterId": underwriter_id,
-        "loanType": application["loanType"],
+        "loanType": "Mortgage",
         "income": application["income"],
         "debts": application["debts"],
         "deposit": application["deposit"],
@@ -208,14 +248,14 @@ def stress_test(body: StressTestCreate):
 
 @app.post("/payments/create-intent")
 def create_payment_intent(body: CheckoutRequest, authorization: Optional[str] = Header(None)):
-    uid = require_role(authorization, "applicant")  # use whichever role pays
+    uid = require_role(authorization, "borrower")  # use whichever role pays
 
     amount = PRICES.get(body.purpose)
     if amount is None:
         raise HTTPException(400, "Unknown purpose")
 
     app_doc = db.collection("applications").document(body.applicationId).get()
-    if not app_doc.exists or app_doc.get("userId") != uid:
+    if not app_doc.exists or app_doc.get("borrowerId") != uid:
         raise HTTPException(403, "Not your application")
 
     intent = stripe.PaymentIntent.create(
@@ -229,46 +269,47 @@ def create_payment_intent(body: CheckoutRequest, authorization: Optional[str] = 
         },
     )
 
-    db.collection("payments").document(intent.id).set({
+    # attach the stripe intent to the pending payment made with the application
+    db.collection("payments").document(payment_id(body.applicationId, body.purpose)).set({
         "amount": amount,
         "currency": "eur",
         "provider": "stripe",
         "purpose": body.purpose,
         "applicationId": body.applicationId,
-        "userId": uid,
+        "borrowerId": uid,
         "status": "pending",
         "stripePaymentIntentId": intent.id,
-        "createdAt": store.SERVER_TIMESTAMP,
-    })
-
-    return {"clientSecret": intent.client_secret}
-
-def update_payment(intent: dict, status: str):
-    ref = db.collection("payments").document(intent["id"])
-    ref.set({
-        "status": status,
         "updatedAt": store.SERVER_TIMESTAMP,
     }, merge=True)
 
-    if status == "succeeded" and intent["metadata"].get("purpose") == "fast_track_appraisal":
-        db.collection("applications").document(intent["metadata"]["applicationId"]).set(
+    return {"clientSecret": intent.client_secret}
+
+
+def update_payment(intent: dict, status: str):
+    meta = intent["metadata"]
+    ref = db.collection("payments").document(payment_id(meta["applicationId"], meta["purpose"]))
+    ref.set({"status": status, "updatedAt": store.SERVER_TIMESTAMP}, merge=True)
+
+    if status == "succeeded" and meta.get("purpose") == "fast_track_appraisal":
+        db.collection("applications").document(meta["applicationId"]).set(
             {"fastTrack": True}, merge=True
         )
+
 
 @app.post("/payments/webhook")
 async def stripe_webhook(request: Request):
     payload = await request.body()
     try:
         event = stripe.Webhook.construct_event(
-            payload, request.headers.get("stripe-signature"), os.environ["WEBHOOK_SECRET"]
+            payload, request.headers.get("stripe-signature"), os.environ["WEBHOOK_KEY"]
         )
     except (ValueError, stripe.SignatureVerificationError):
         raise HTTPException(400, "Invalid webhook")
 
     intent = event["data"]["object"]
     if event["type"] == "payment_intent.succeeded":
-        await update_payment(intent, "succeeded")
+        update_payment(intent, "succeeded")
     elif event["type"] == "payment_intent.payment_failed":
-        await update_payment(intent, "failed")
+        update_payment(intent, "failed")
 
     return {"received": True}

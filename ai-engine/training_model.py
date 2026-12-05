@@ -1,15 +1,19 @@
 # Trains the valuation model on the cleaned data and saves the best one.
-# Run clean_housing_data.py first, then:  python train_valuation_model.py
+# Run data.py first, then:  python training_model.py
 # Saves the model and results in a folder called models
 
 import os
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import GridSearchCV
+
+# the random forest was the sprint 1 model its too big for github 194mb so its off for now
+# set this to True to train it again and compare it with the others
+TRAIN_RANDOM_FOREST = False
 
 # 1. load the train and test data made by the cleaning script
 train = pd.read_csv("data/processed/train.csv")
@@ -31,43 +35,67 @@ def evaluate(model):
     return mae, rmse, r2
 
 
+# random forest tuned with GridSearchCV
+# It tries every combination of these settings 2 * 3 = 6 scoring each one with 5 fold cross validation on the training data and keeps the best
+def train_random_forest():
+    settings = {
+        "n_estimators": [100, 300],     # how many trees
+        "max_depth": [10, 20, None],    # how deep each tree can go None = no limit
+    }
+    search = GridSearchCV(RandomForestRegressor(random_state=27), settings, cv=5, n_jobs=-1) # for anyone running my code if it takes too long to run change cv which means cross validation to a lower number and itll run faster but be less accurate its an exponential increase in time complexity so itll save you a good bit of time jobs -1 also optimizes it to use all your cpu cores
+    search.fit(X_train, y_train)
+    print("Random forest trained Best settings:", search.best_params_)
+    return search.best_estimator_, search.best_params_
+
+
+# gradient boosting tuned with GridSearchCV the same way
+# each new tree fixes the mistakes of the ones before it so it needs fewer smaller trees than the forest
+# which makes it more accurate here and a tiny file
+def train_gradient_boosting():
+    settings = {
+        "max_iter": [200, 500],          # how many trees
+        "learning_rate": [0.05, 0.1],    # how much each tree corrects the last ones
+        "max_leaf_nodes": [31, 63],      # how detailed each tree can be
+    }
+    search = GridSearchCV(HistGradientBoostingRegressor(random_state=27), settings, cv=5, n_jobs=-1)
+    search.fit(X_train, y_train)
+    print("Gradient boosting trained Best settings:", search.best_params_)
+    return search.best_estimator_, search.best_params_
+
+
 # linear regression
 baseline = LinearRegression()
 baseline.fit(X_train, y_train)
 print("Linear regression trained")
 
-# random forest tuned with GridSearchCV
-# It tries every combination of these settings 2 * 3 = 6 scoring each one with 5 fold cross validation on the training data and keeps the best
-settings = {
-    "n_estimators": [100, 300],     # how many trees
-    "max_depth": [10, 20, None],    # how deep each tree can go None = no limit
-}
-search = GridSearchCV(RandomForestRegressor(random_state=27), settings, cv=5, n_jobs=-1) # for anyone running my code if it takes too long to run change cv which means cross validation to a lower number and itll run faster but be less accurate its an exponential increase in time complexity so itll save you a good bit of time jobs -1 also optimizes it to use all your cpu cores
-search.fit(X_train, y_train)
-forest = search.best_estimator_
-print("Random forest trained Best settings:", search.best_params_)
+boosting, boosting_settings = train_gradient_boosting()
 
-# evaluate both on the test data, which neither model has seen
+models = {"Linear regression": baseline, "Gradient boosting": boosting}
+best_settings = {"Gradient boosting": boosting_settings}
+if TRAIN_RANDOM_FOREST:
+    models["Random forest"], best_settings["Random forest"] = train_random_forest()
+
+# evaluate them all on the test data, which none of the models have seen
 results = pd.DataFrame(
-    [evaluate(baseline), evaluate(forest)],
-    index=["Linear regression", "Random forest"],
+    [evaluate(model) for model in models.values()],
+    index=list(models),
     columns=["MAE €", "RMSE €", "R2"],
 ).round({"MAE €": 0, "RMSE €": 0, "R2": 3})
 print("\nResults on the test data:")
 print(results)
 
-# save whichever model has the lower average error
+# save whichever model has the lowest average error
+# compress makes the file smaller so it fits on github
 os.makedirs("models", exist_ok=True)
-if results.loc["Random forest", "MAE €"] < results.loc["Linear regression", "MAE €"]:
-    best_name, best_model = "Random forest", forest
-else:
-    best_name, best_model = "Linear regression", baseline
-joblib.dump(best_model, "models/valuation_model.joblib")
-print(f"\nSaved {best_name} to models/valuation_model.joblib")
+best_name = results["MAE €"].idxmin()
+joblib.dump(models[best_name], "models/valuation_model.joblib", compress=3)
+size = os.path.getsize("models/valuation_model.joblib") / 1_000_000
+print(f"\nSaved {best_name} to models/valuation_model.joblib ({size:.1f} MB)")
 
 # save the results to a text file for the report
 with open("models/results.txt", "w", encoding="utf-8") as f:
     f.write(f"Train rows: {len(train)}, Test rows: {len(test)}\n\n")
     f.write(results.to_string())
-    f.write(f"\n\nRandom forest best settings: {search.best_params_}\n")
-    f.write(f"Saved model: {best_name}\n")
+    for name, settings in best_settings.items():
+        f.write(f"\n\n{name} best settings: {settings}")
+    f.write(f"\nSaved model: {best_name} ({size:.1f} MB)\n")
