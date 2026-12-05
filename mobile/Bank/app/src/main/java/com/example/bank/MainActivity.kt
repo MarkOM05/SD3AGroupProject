@@ -3,6 +3,7 @@ package com.example.bank
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
+import android.util.Log.e
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -103,10 +104,8 @@ data class ApplicationForm(
 )
 
 data class AffordabilityResponse(
-    val affordable: Boolean,
-    val dti: Double,
-    val ltv: Double,
-    // and whatever else there is??
+    val decision: String,
+    val reasons: List<String>
 )
 
 data class PropertySpec(
@@ -114,10 +113,12 @@ data class PropertySpec(
     val sizeSqm: Int,
     val bedrooms: Int,
     val type: String,
-    val berRating: String
+    val berRating: String,
+    val askingPrice: Int
 )
 
-data class ValuationResponse(val estimatedValue: Double)
+data class ValuationResponse(
+    val estimatedPrice: Double)
 
 data class AffordabilityIn(
     val income: Int,
@@ -149,8 +150,8 @@ interface BankApi {
 
     @POST("/valuation")
     suspend fun valuation(@Body spec: PropertySpec): ValuationResponse
-    @POST("/affordability")
-    suspend fun affordability(@Body input: AffordabilityIn): String //I NEVER KNOW IS IT STRING OR AFFORDRESPONSE
+    @POST("/affordability-estimate")
+    suspend fun affordability(@Body input: AffordabilityIn): AffordabilityResponse //I NEVER KNOW IS IT STRING OR AFFORDRESPONSE
 
     @POST("/applications/{app_id}/deliberate")
     suspend fun deliberate(@Path("app_id") appId: String): String
@@ -768,6 +769,38 @@ fun Affordability(
             Spacer(Modifier.height(8.dp))
         }
 
+        responseText?.let { raw ->
+            val isPass = raw.contains("Pass", ignoreCase = true)
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                colors = CardDefaults.cardColors(containerColor = cardColor),
+                elevation = CardDefaults.cardElevation(4.dp)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Affordability Result", fontWeight = FontWeight.Bold, color = textColor)
+                    Spacer(Modifier.height(8.dp))
+
+                    // Display Pass in Green, Fail in Red
+                    if (isPass) {
+                        Text("Pass", color = Color(0xFF2E7D32), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        Text("Fail", color = Color.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+                        // Show the reasons in black text below the Fail
+                        val reasons = raw.substringAfter("\n\n").split("\n")
+                        reasons.forEach { reason ->
+                            if (reason.isNotBlank()) {
+                                Text(reason, color = Color.Black, fontSize = 14.sp)
+                                Spacer(Modifier.height(4.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
         Button(
             onClick = {
                 val incomeInt = income.toIntOrNull()
@@ -792,8 +825,14 @@ fun Affordability(
                             propertyValue = propValInt,
                             termYears = termInt
                         )
-                        val response = RetrofitClient.api.affordability(affordInput)
-                        responseText = response
+                        val res = RetrofitClient.api.affordability(affordInput)
+
+                        if (res.decision.equals("PASS", ignoreCase = true)) {
+                            responseText = "Pass"
+                        } else {
+                            // If FAIL or CONDITIONAL, show the reasons
+                            responseText = "Decision: ${res.decision}\n\n" + res.reasons.joinToString("\n")
+                        }
 
                     } catch (e: Exception) {
                         errorMsg = "API error: ${e.message}"
@@ -882,16 +921,6 @@ fun Affordability(
             enabled = !isSubmitting
         ) {
             Text(if (isSubmitting) "Submitting..." else "Submit Full Application", color = textColor)
-        }
-
-        responseText?.let { raw ->
-            Spacer(Modifier.height(16.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Affordability Result", fontWeight = FontWeight.Bold, color = textColor)
-                    Text(raw, color = primaryColor)
-                }
-            }
         }
     }
 }
@@ -1014,10 +1043,11 @@ fun FairPriceCheckerScreen(
                             sizeSqm = sizeVal!!,
                             bedrooms = bedVal!!,
                             type = propertyType,
-                            berRating = ber
+                            berRating = ber,
+                            askingPrice = askVal!!
                         )
                         val response = RetrofitClient.api.valuation(spec)
-                        estimate = response.estimatedValue
+                        estimate = response.estimatedPrice
                     } catch (e: Exception) {
                         errorMsg = "Valuation failed: ${e.message}"
                     } finally {
@@ -1225,46 +1255,56 @@ fun LoanStatusScreen(
     primaryColor: Color,
     cardColor: Color
 ) {
-    val applicationId = SessionState.currentApplicationId
     var loan by remember { mutableStateOf<LoanStatusView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(applicationId) {
-        if (applicationId.isNullOrBlank()) {
+    val uid = FirebaseAuth.getInstance().currentUser?.uid
+    val applicationId = loan?.applicationId
+
+    DisposableEffect(uid) {
+        if (uid == null) {
             loading = false
             error = "No application"
-            return@LaunchedEffect
+            return@DisposableEffect onDispose { }
         }
-        val db = FirebaseFirestore.getInstance()
-        val listener = db.collection("applications")
-            .document(applicationId)
-            .addSnapshotListener { snap, err ->
+
+        val registration = FirebaseFirestore.getInstance()
+            .collection("applications")
+            .whereEqualTo("borrowerId", uid)
+            .addSnapshotListener { snapshot, e ->
                 loading = false
-                if (err != null) {
+                if (e != null) {
                     error = "No connection"
                     return@addSnapshotListener
                 }
-                if (snap == null || !snap.exists()) {
+                val doc = snapshot?.documents?.maxByOrNull {
+                    it.getTimestamp("createdAt")?.seconds ?: 0L
+                }
+                if (doc == null) {
                     error = "No application"
                     loan = null
                     return@addSnapshotListener
                 }
+
+                error = null
+                val income = doc.getDouble("income") ?: 0.0
+                val debts = doc.getDouble("debts") ?: 0.0
+                val declined = doc.getString("decision").equals("Decline", true)
+
                 loan = LoanStatusView(
-                    applicationId = applicationId,
-                    ltv = (snap.getDouble("ltv") ?: 0.0),
-                    dti = (snap.getDouble("dti") ?: 0.0),
-                    approvalLikelihood = snap.getString("approvalLikelihood") ?: "Pending",
-                    status = snap.getString("status") ?: "Applied",
-                    declineReason = snap.getString("declineReason"),
-                    transactionRef = snap.getString("transactionRef")
+                    applicationId = doc.id,
+                    ltv = doc.getDouble("ltv") ?: 0.0,
+                    dti = doc.getDouble("dti")
+                        ?: if (income > 0) Math.round(debts * 12 / income * 1000) / 10.0 else 0.0,
+                    approvalLikelihood = doc.getString("approvalLikelihood")
+                        ?: if (declined) "Low" else "Pending",
+                    status = if (declined) "Declined" else doc.getString("status") ?: "Applied",
+                    declineReason = doc.getString("declineReason") ?: doc.getString("creditMemo"),
+                    transactionRef = doc.getString("transactionRef")
                 )
             }
-        try {
-            while (true) { delay(600_000) }
-        } finally {
-            listener.remove()
-        }
+        onDispose { registration.remove() }
     }
 
     Column(
@@ -1301,37 +1341,13 @@ fun LoanStatusScreen(
                     StatTile("LTV", "${l.ltv.toInt()}%", primaryColor, cardColor, textColor, Modifier.weight(1f))
                     StatTile("DTI", "${l.dti}%", primaryColor, cardColor, textColor, Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(16.dp))
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = cardColor)
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Approval Likelihood", color = textColor)
-                            Text(l.approvalLikelihood, fontWeight = FontWeight.Bold, color = textColor)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        val frac = when (l.approvalLikelihood) {
-                            "High" -> 1f
-                            "Medium" -> 0.6f
-                            else -> 0.3f
-                        }
-                        LinearProgressIndicator(
-                            progress = { frac },
-                            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
-                            color = primaryColor,
-                            trackColor = primaryColor.copy(alpha = 0.2f)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(48.dp))
                 Text("Status", fontWeight = FontWeight.Bold, color = textColor)
                 Spacer(Modifier.height(8.dp))
 
-                val currentIdx = STATUS_STEPS.indexOf(l.status).let { if (it == -1) 0 else it }
+                val currentIdx = if (l.status == "Declined") 1
+                else STATUS_STEPS.indexOf(l.status).let { if (it == -1) 0 else it }
                 STATUS_STEPS.forEachIndexed { idx, step ->
                     val done = idx <= currentIdx
                     val isCurrent = idx == currentIdx
