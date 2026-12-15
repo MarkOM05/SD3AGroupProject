@@ -257,7 +257,8 @@ def parse_listing(body: ParseRequest, authorization: Optional[str] = Header(None
     # 1. check the link and get the listing text
     url = body.url.strip()
     if not is_supported_link(url):
-        raise HTTPException(status_code=400, detail="Link must be a Daft.ie listing")
+        #raise HTTPException(status_code=400, detail="Link must be a Daft.ie, myhome.ie or eracork.ie listing")
+        raise HTTPException(status_code=400, detail=f"TEST not supported: {url!r}")
     return fetch_listing_text(url)
 
     # 2. the listing agent picks the values out of the text
