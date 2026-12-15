@@ -250,9 +250,9 @@ def check_values(v):
         "ber": v["ber"],
     }
 
-@app.post("/listings/parse")
+@app.post("/parseListing")
 def parse_listing(body: ParseRequest, authorization: Optional[str] = Header(None)):
-    require_role(authorization, "borrower")
+    #require_role(authorization, "borrower")
 
     # 1. check the link and get the listing text
     url = body.url.strip()
