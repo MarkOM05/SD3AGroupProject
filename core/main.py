@@ -1,3 +1,4 @@
+from listing_agent import run_listing_agent
 import json
 import os
 from typing import Literal, Optional
@@ -259,14 +260,13 @@ def parse_listing(body: ParseRequest, authorization: Optional[str] = Header(None
     if not is_supported_link(url):
         #raise HTTPException(status_code=400, detail="Link must be a Daft.ie, myhome.ie or eracork.ie listing")
         raise HTTPException(status_code=400, detail=f"TEST not supported: {url!r}")
-    return fetch_listing_text(url)
+    text = fetch_listing_text(url)
 
     # 2. the listing agent picks the values out of the text
     try:
-        #TODO: result = run_listing_agent(text)
-        print()
-    except:
-        print(f"listing agent failed")
+        result = run_listing_agent(text)
+    except Exception as error:
+        print("listing agent failed:", error, flush=True)
         raise HTTPException(status_code=503, detail="Listing parser unavailable")
     values = check_values(result["values"])
 
