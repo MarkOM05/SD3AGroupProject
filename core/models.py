@@ -50,6 +50,9 @@ class AffordabilityIn(BaseModel):
 class StressTestCreate(BaseModel):
     rateShockBps: int = Field(ge=100, le=300)
 
+class ParseRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=500)
+
 # ---------- what is STORED / returned ----------
 class Application(ApplicationForm):
     borrowerId: str

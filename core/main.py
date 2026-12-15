@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import chain
 import store
+from listing_fetch import fetch_listing_text, is_supported_link
 from store import SERVER_TIMESTAMP, db, require_role
 from affordibility import check_affordability
 from affordibility_agent import run_affordability_agent
@@ -21,7 +22,8 @@ from models import (
     Status,
     StressTestCreate,
     ApprovalIn,
-    CheckoutRequest
+    CheckoutRequest,
+    ParseRequest
 )
 
 stripe.api_key = os.environ["STRIPE_PRIVATE_KEY"]
@@ -225,6 +227,53 @@ def affordability(body: AffordabilityIn, authorization: Optional[str] = Header(N
     return {**result, "explanation": explanation}
 
 # ---------- Later sprints (not implemented yet) ----------
+
+def in_range(value, low, high):
+    return value if value is not None and low <= value <= high else None
+
+COUNTIES = {
+    "Carlow", "Cavan", "Clare", "Cork", "Donegal", "Dublin", "Galway", "Kerry", "Kildare",
+    "Kilkenny", "Laois", "Leitrim", "Limerick", "Longford", "Louth", "Mayo", "Meath",
+    "Monaghan", "Offaly", "Roscommon", "Sligo", "Tipperary", "Waterford", "Westmeath",
+    "Wexford", "Wicklow",
+}
+
+
+def check_values(v):
+    # anything that looks wrong is returned empty, never as a wrong value
+    return {
+        "asking_price": in_range(v["asking_price"], 10_000, 20_000_000),
+        "floor_area_m2": in_range(v["floor_area_m2"], 10, 2_000),
+        "bedrooms": in_range(v["bedrooms"], 1, 15),
+        "county": v["county"] if v["county"] in COUNTIES else None,
+        "property_type": v["property_type"],
+        "ber": v["ber"],
+    }
+
+@app.post("/listings/parse")
+def parse_listing(body: ParseRequest, authorization: Optional[str] = Header(None)):
+    require_role(authorization, "borrower")
+
+    # 1. check the link and get the listing text
+    url = body.url.strip()
+    if not is_supported_link(url):
+        raise HTTPException(status_code=400, detail="Link must be a Daft.ie listing")
+    return fetch_listing_text(url)
+
+    # 2. the listing agent picks the values out of the text
+    try:
+        #TODO: result = run_listing_agent(text)
+        print()
+    except:
+        print(f"listing agent failed")
+        raise HTTPException(status_code=503, detail="Listing parser unavailable")
+    values = check_values(result["values"])
+
+    # 3. send the values back to the app (nothing is stored)
+    missing = [name for name, value in values.items() if value is None]
+    if len(missing) == len(values):
+        raise HTTPException(status_code=404, detail="No property details found at that link")
+    return {"values": values, "missing": missing}
 
 @app.post("/applications/{app_id}/deliberate", status_code=202)
 def deliberate(app_id: str, background: BackgroundTasks):
