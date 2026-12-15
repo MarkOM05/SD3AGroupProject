@@ -12,8 +12,13 @@ COUNTIES = ["Carlow", "Cavan", "Clare", "Cork", "Donegal", "Dublin", "Galway", "
             "Monaghan", "Offaly", "Roscommon", "Sligo", "Tipperary", "Waterford", "Westmeath",
             "Wexford", "Wicklow"]
 
-# the same ber ratings as models.py anything else like A0 or exempt comes back empty
+# the old ber ratings the app models.py and the valuation model use
 BER_RATINGS = ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "E1", "E2", "F", "G"]
+
+# since may 2026 new bers use a simpler scale A0 A B C D E F G
+# each one is changed to the closest old rating so the app and valuation model still work
+# A0 is the new best rating so it goes to A1 the old best the others go to the middle of their letter
+NEW_TO_OLD_BER = {"A0": "A1", "A": "A2", "B": "B2", "C": "C2", "D": "D1", "E": "E1", "F": "F", "G": "G"}
 
 # listing words turned into the property types the app's form uses
 # longer names first so "semi-detached" isnt matched as "detached"
@@ -79,6 +84,9 @@ def read_json(reply):
 # step 4 the verifier a value only counts if its really written in the listing
 def in_listing(raw, text):
     raw, text = str(raw).lower().strip(), text.lower()
+    # short values like a ber of "b" have to be a word on their own or the "b" in "bed" would count
+    if 0 < len(raw) <= 3:
+        return re.search(rf"(?<![a-z0-9]){re.escape(raw)}(?![a-z0-9])", text) is not None
     if raw and raw in text:
         return True
     # numbers can be written with or without commas eg 1950000 and 1,950,000
@@ -126,9 +134,12 @@ def to_property_type(raw):
     return None
 
 
+# old ratings are kept new scale ratings are changed to the closest old one
 def to_ber(raw):
     rating = str(raw).upper().replace("BER", "").replace(":", "").strip()
-    return rating if rating in BER_RATINGS else None
+    if rating in BER_RATINGS:
+        return rating
+    return NEW_TO_OLD_BER.get(rating)
 
 
 CONVERTERS = {"price": ("asking_price", to_price), "floor_area": ("floor_area_m2", to_square_metres),

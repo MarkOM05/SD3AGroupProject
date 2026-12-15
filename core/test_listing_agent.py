@@ -110,10 +110,31 @@ def test_property_types_match_the_app():
     assert to_property_type("Detached") == "Detached"
 
 
-def test_ber_ratings():
+def test_old_ber_ratings_kept():
     assert to_ber("b2") == "B2"
     assert to_ber("BER: C1") == "C1"
-    assert to_ber("A0") is None  # not a rating the app accepts
+
+
+def test_new_ber_scale_changed_to_closest_old_rating():
+    assert to_ber("A0") == "A1"
+    assert to_ber("B") == "B2"
+    assert to_ber("d") == "D1"
+    assert to_ber("G") == "G"
+
+
+def test_not_a_ber_is_empty():
+    assert to_ber("Exempt") is None
+
+
+def test_new_scale_ber_from_a_real_listing():
+    new_scale = DAFT.replace("ber.rating: B2", "ber.rating: A0")
+    values = run_listing_agent(new_scale, fake_model(dict(GOOD, ber="A0")))["values"]
+    assert values["ber"] == "A1"
+
+
+def test_made_up_one_letter_ber_is_removed():
+    # the b in "bed" doesnt count as a ber of b
+    assert not in_listing("B", "numBedrooms: 4 Bed")
 
 
 # reading the models reply
