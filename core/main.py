@@ -314,9 +314,22 @@ def deliberate(app_id: str, background_tasks: BackgroundTasks, force: bool = Fal
     background_tasks.add_task(deliberate_application, app_id, form)
     return {"id": app_id, "job": "started"}
 
+# same as approve, plus the ones the committee couldnt finish
+DECLINABLE = APPROVABLE | {"Needs Manual Review"}
+
 @app.post("/applications/{app_id}/decline")
-def decline(app_id: str):
-    raise HTTPException(status_code=501, detail="Not implemented in Sprint 1")
+def decline(app_id: str, authorization: Optional[str] = Header(None)):
+    # 1. only a logged-in underwriter may decline
+    underwriter_id = require_role(authorization, "underwriter")
+
+    # 2. check the status and mark it "Declined" in one step,
+    # so it cant be approved and declined at the same time
+    ref = db.collection("applications").document(app_id)
+    store.claim(db.transaction(), ref, DECLINABLE, "Declined")
+
+    # 3. save who declined it and when
+    ref.update({"declinedBy": underwriter_id, "updatedAt": SERVER_TIMESTAMP})
+    return {"id": app_id, "status": "Declined"}
 
 
 @app.get("/applications/{app_id}/audit-pack")
