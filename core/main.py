@@ -5,12 +5,21 @@ from typing import Literal, Optional
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
+from google.cloud.firestore_v1.base_query import FieldFilter
+from pydantic import BaseModel, Field
 
 import chain
 import store
 from listing_fetch import fetch_listing_text, is_supported_link
 from store import SERVER_TIMESTAMP, db, require_role
-from affordibility import check_affordability
+from affordibility import (
+    DEFAULT_INTEREST_RATE,
+    MAX_LTV,
+    MAX_REPAYMENT_SHARE,
+    check_affordability,
+    estimate_net_monthly_income,
+    monthly_repayment,
+)
 from affordibility_agent import run_affordability_agent
 from underwriting_agent import run_committee
 from valuation import predict_price
@@ -21,10 +30,10 @@ from models import (
     ApplicationForm,
     PropertySpec,
     Status,
-    StressTestCreate,
     ApprovalIn,
     CheckoutRequest,
-    ParseRequest
+    ParseRequest,
+    StressTestRequest
 )
 
 stripe.api_key = os.environ["STRIPE_PRIVATE_KEY"]
@@ -291,9 +300,145 @@ def audit_pack(app_id: str, format: Literal["pdf", "csv"] = "pdf"):
     raise HTTPException(status_code=501, detail="Not implemented in Sprint 1")
 
 
+# ---------- stress test (use case 24) ----------
+# What happens to the active applications if interest rates rise and house prices fall?
+# No LLM is used, so the same scenario gives the same results every time.
+
+# applications still waiting on a decision
+ACTIVE_STATUSES = ["Applied", "Submitted", "Under Review", "AI Deliberated",
+                   "Needs Manual Review", "Approving"]
+
+NEEDED_FIGURES = ["income", "debts", "deposit", "propertyValue", "termYears", "mlValuation"]
+
+def has_all_figures(application):
+    # every figure must be a number, and the ones we divide by must be above zero
+    for name in NEEDED_FIGURES:
+        if not isinstance(application.get(name), (int, float)):
+            return False
+    if application["deposit"] > application["propertyValue"]:
+        return False
+    return application["income"] > 0 and application["termYears"] > 0 and application["mlValuation"] > 0
+
+
+def loan_figures(application, interest_rate, valuation):
+    # work out the repayment, DTI and LTV for one application
+    loan = application["propertyValue"] - application["deposit"]
+    repayment = monthly_repayment(loan, interest_rate, application["termYears"])
+    net_income = estimate_net_monthly_income(application["income"])
+
+    # DTI = share of monthly take-home pay that goes on the mortgage and debts
+    dti = round((repayment + application["debts"]) / net_income * 100, 2)
+    # LTV = loan as a share of what the property is worth
+    ltv = round(loan / valuation * 100, 2)
+
+    return {
+        "repayment": round(repayment, 2),
+        "dti": dti,
+        "ltv": ltv,
+        "failsDti": dti > MAX_REPAYMENT_SHARE * 100,
+        "failsLtv": ltv > MAX_LTV * 100,
+    }
+
+
+def dti_band(dti):
+    # which bar of the chart an application belongs in
+    if dti <= 20:
+        return "<20%"
+    if dti <= 30:
+        return "20-30%"
+    if dti <= 35:
+        return "30-35%"
+    if dti <= 40:
+        return "35-40%"
+    return ">40%"
+
+
+def portfolio_summary(figures):
+    # add up the figures of all applications for the cards and the chart
+    failing_dti = 0
+    failing_ltv = 0
+    total_dti = 0
+    bands = {"<20%": 0, "20-30%": 0, "30-35%": 0, "35-40%": 0, ">40%": 0}
+
+    for f in figures:
+        total_dti += f["dti"]
+        bands[dti_band(f["dti"])] += 1
+        if f["failsDti"]:
+            failing_dti += 1
+        if f["failsLtv"]:
+            failing_ltv += 1
+
+    return {
+        "failingAffordability": failing_dti,
+        "ltvOverCap": failing_ltv,
+        "averageDti": round(total_dti / len(figures), 2) if figures else None,
+        "dtiBands": bands,
+    }
+
+
+def result_label(figures):
+    if figures["failsDti"] and figures["failsLtv"]:
+        return "Fails both"
+    if figures["failsDti"]:
+        return "Fails DTI"
+    if figures["failsLtv"]:
+        return "LTV over cap"
+    return "Pass"
+
+
 @app.post("/stress-test")
-def stress_test(body: StressTestCreate):
-    raise HTTPException(status_code=501, detail="Not implemented in Sprint 1")
+def stress_test(body: StressTestRequest, authorization: Optional[str] = Header(None)):
+    # 1. only underwriters can run it
+    require_role(authorization, "underwriter")
+
+    # 2. work out the new interest rate, e.g. 3.8% + 200 bps = 5.8%
+    # (this replaces the 2 point buffer in the affordability check, it isnt added on top)
+    new_rate = DEFAULT_INTEREST_RATE + body.rateShockBps / 100
+
+    # 3. get the active applications
+    applications = db.collection("applications").where(
+        filter=FieldFilter("status", "in", ACTIVE_STATUSES)).stream()
+
+    # 4. work out each application before and after the shock
+    before_list = []
+    after_list = []
+    failing = []
+    excluded = []
+
+    for doc in applications:
+        application = doc.to_dict()
+        if not has_all_figures(application):
+            excluded.append(doc.id)
+            continue
+
+        valuation = application["mlValuation"]
+        new_valuation = valuation * (1 - body.priceDropPercent / 100)
+
+        before = loan_figures(application, DEFAULT_INTEREST_RATE, valuation)
+        after = loan_figures(application, new_rate, new_valuation)
+        before_list.append(before)
+        after_list.append(after)
+
+        result = result_label(after)
+        if result != "Pass":
+            failing.append({
+                "applicationId": doc.id,
+                "borrowerId": application.get("borrowerId"),
+                "before": before,
+                "after": after,
+                "result": result,
+            })
+
+    # 5. send the results back to the web app (nothing is stored)
+    return {
+        "scenario": body.model_dump(),
+        "activeApplications": len(before_list) + len(excluded),
+        "testedApplications": len(before_list),
+        "before": portfolio_summary(before_list),
+        "after": portfolio_summary(after_list),
+        "failing": failing,
+        "excluded": excluded,
+    }
 
 
 @app.post("/payments/create-intent")

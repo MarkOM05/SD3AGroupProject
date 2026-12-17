@@ -47,8 +47,6 @@ class AffordabilityIn(BaseModel):
     propertyValue: int = Field(gt=0)
     termYears: int = Field(ge=5, le=35)
 
-class StressTestCreate(BaseModel):
-    rateShockBps: int = Field(ge=100, le=300)
 
 class ParseRequest(BaseModel):
     url: str = Field(min_length=1, max_length=500)
@@ -128,11 +126,6 @@ class SupportTicket(BaseModel):
     status: Literal["open", "closed"] = "open"
     createdAt: datetime
 
-class StressTest(StressTestCreate):
-    createdBy: str
-    portfolioSnapshot: dict
-    results: dict
-    createdAt: datetime
 
 class ApprovalIn(BaseModel):
     # The underwriter's decision. Everything else (borrower, property,
@@ -144,3 +137,7 @@ class ApprovalIn(BaseModel):
 class CheckoutRequest(BaseModel):
     applicationId: str
     purpose: str
+
+class StressTestRequest(BaseModel):
+    rateShockBps: int = Field(ge=100, le=300)               # 100 bps = 1 percentage point
+    priceDropPercent: float = Field(default=0, ge=0, lt=100)
