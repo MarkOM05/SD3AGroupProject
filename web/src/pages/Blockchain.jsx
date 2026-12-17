@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { db } from "../firebase";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocs, doc, getDoc } from "firebase/firestore";
 
 function Blockchain() {
 	const [selectedLoan, setSelectedLoan] = useState(null);
@@ -10,26 +10,33 @@ function Blockchain() {
 		return loan.tokenId !== undefined && loan.tokenId !== null;
 	}).length;
 	const [copyMessage, setCopyMessage] = useState("");
-
-	const auditRecords = loans.filter((loan) => {
-		return loan.auditHash !== "";
-	}).length;
+	const auditRecords = loans.filter((loan) => {return loan.auditHash !== "";}).length;
 	
 	useEffect(() => {
 		async function loadBlockchainRecords() {
 			try {
 				const snapshot = await getDocs(collection(db, "applications"));
 
-				const blockchainLoans = snapshot.docs.map((document) => {
+				const blockchainLoans = snapshot.docs.map(async (document) => {
 					const data = document.data();
+					
+					let borrowerName = "Unknown Borrower";
+					if (data.borrowerId) {
+						const borrowerDocument = await getDoc(
+							doc(db, "users", data.borrowerId)
+						);
+
+						if (borrowerDocument.exists()) {
+							borrowerName = borrowerDocument.data().name || "Unknown Borrower";
+						}
+					}
 
 					return {
 						loan: document.id,
 						aprBps: data.aprBps,
 						termYears: data.termYears,
 						amount: data.property && data.property.askingPrice
-							? data.property.askingPrice
-							: 0,
+							? data.property.askingPrice: 0,
 						status: data.status || "Unknown",
 						tokenId: data.tokenId,
 						txHash: data.txHash || "",
@@ -80,7 +87,7 @@ function Blockchain() {
 
 			<article className="stat-card">
 			  <h3>Network</h3>
-			  <p>Placeholder Text</p>
+			  <p>Polygon Amoy</p>
 			</article>
 		  </section>
 
@@ -90,7 +97,7 @@ function Blockchain() {
 			<table>
 				<thead>
 					<tr>
-						<th>Loan</th>
+						<th>Borrower</th>
 						<th>Amount</th>
 						<th>Status</th>
 						<th>Token ID</th>
@@ -101,13 +108,13 @@ function Blockchain() {
 				<tbody>
 					{loading && (
 						<tr>
-							<td colSpan="6">Loading blockchain records...</td>
+							<td colSpan="5">Loading blockchain records...</td>
 						</tr>
 					)}
 
 					{!loading && loans.length === 0 && (
 						<tr>
-							<td colSpan="6">No blockchain records found.</td>
+							<td colSpan="5">blockchain records found.</td>
 						</tr>
 					)}
 
@@ -122,7 +129,7 @@ function Blockchain() {
 
 						return (
 							<tr key={loan.loan}>
-							<td>{loan.loan}</td>
+							<td>{loan.borrowerName}</td>
 							<td>
 								{new Intl.NumberFormat("en-IE", {
 									style: "currency",
@@ -147,7 +154,8 @@ function Blockchain() {
 				<article className="loan-popup-content">
 
 					<header className="loan-popup-header">
-						<h2>Selected Loan: {selectedLoan.loan}</h2>
+						<h2>{selectedLoan.borrowerName}</h2>
+						<p>Application ID: {selectedLoan.loan}</p>
 
 						<button
 							type="button"
@@ -192,7 +200,7 @@ function Blockchain() {
 
 						<section className="loan-detail-card">
 							<h3>Blockchain Record</h3>
-							<p><strong>Network:</strong>Placeholder</p>
+							<p><strong>Network:</strong>Polygon Amoy</p>
 
 							<p><strong>Transaction Hash:</strong></p>
 
