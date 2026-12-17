@@ -30,10 +30,8 @@ from models import (
     ApplicationForm,
     PropertySpec,
     Status,
-    ApprovalIn,
     CheckoutRequest,
-    ParseRequest,
-    StressTestRequest
+    ParseRequest
 )
 
 stripe.api_key = os.environ["STRIPE_PRIVATE_KEY"]
@@ -143,7 +141,7 @@ def valuation(body: PropertySpec, authorization: Optional[str] = Header(None)):
 APPROVABLE = {"Applied", Status.submitted.value, Status.ai_deliberated.value}
 
 @app.post("/applications/{app_id}/approve")
-def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header(None)):
+def approve(app_id: str, authorization: Optional[str] = Header(None)):
     # Only a logged-in underwriter may approve
     underwriter_id = store.require_role(authorization, "underwriter")
 
@@ -151,6 +149,13 @@ def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header
     # so a double click can't mint two loan notes
     ref = store.db.collection("applications").document(app_id)
     application = store.claim(store.db.transaction(), ref, APPROVABLE, Status.approving.value)
+
+    # The APR and credit memo come from the committee's saved results, not from the request
+    apr = application.get("aprPercent")
+    credit_memo = application.get("creditMemo")
+    if not isinstance(apr, (int, float)) or not 0 <= apr <= 100 or not credit_memo:
+        ref.update({"status": application["status"]})  # put the old status back
+        raise HTTPException(status_code=409, detail="Application has no valid APR or credit memo yet")
 
     # The audit record: everything this decision was based on
     audit_record = {
@@ -165,8 +170,8 @@ def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header
         "property": "house",
         "principal": application["propertyValue"] - application["deposit"],
         "termMonths": application["termYears"] * 12,
-        "aprPercent": body.aprPercent,
-        "creditMemo": body.creditMemo,
+        "aprPercent": apr,
+        "creditMemo": credit_memo,
     }
     audit_json = json.dumps(audit_record, sort_keys=True)
 
@@ -180,8 +185,7 @@ def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header
     # Save the results, including the exact text we hashed (needed to verify later)
     ref.update({
         "status": Status.approved.value,
-        "aprBps": round(body.aprPercent * 100),
-        "creditMemo": body.creditMemo,
+        "aprBps": round(apr * 100),
         "auditRecord": audit_json,
         "approvedBy": underwriter_id,
         "updatedAt": store.SERVER_TIMESTAMP,
@@ -285,9 +289,29 @@ def parse_listing(body: ParseRequest, authorization: Optional[str] = Header(None
         raise HTTPException(status_code=404, detail="No property details found at that link")
     return {"values": values, "missing": missing}
 
+# deliberation runs by itself on submission, this runs it again if there was a problem
+RERUNNABLE = {"Applied", "Submitted", "AI Deliberated", "Needs Manual Review"}
+
 @app.post("/applications/{app_id}/deliberate", status_code=202)
-def deliberate(app_id: str, background: BackgroundTasks):
-    # TODO: background.add_task(run_committee, app_id)
+def deliberate(app_id: str, background_tasks: BackgroundTasks, force: bool = False,
+               authorization: Optional[str] = Header(None)):
+    # 1. only underwriters can run it again
+    require_role(authorization, "underwriter")
+
+    # 2. an application can get stuck on "Under Review" if the server restarts during a run,
+    # force=true lets the underwriter run those again
+    allowed = RERUNNABLE | {"Under Review"} if force else RERUNNABLE
+
+    # 3. check the status and mark it "Under Review" in one step, so a double click cant start two runs
+    ref = db.collection("applications").document(app_id)
+    application = store.claim(db.transaction(), ref, allowed, "Under Review")
+    ref.update({"agentError": None})  # clear the error from the last run
+
+    # 4. the committee only gets what the borrower entered, same as on submission
+    form = {name: application[name] for name in ApplicationForm.model_fields if name in application}
+
+    # 5. run it in the background, the app sees the new status when its done
+    background_tasks.add_task(deliberate_application, app_id, form)
     return {"id": app_id, "job": "started"}
 
 @app.post("/applications/{app_id}/decline")
@@ -309,6 +333,12 @@ ACTIVE_STATUSES = ["Applied", "Submitted", "Under Review", "AI Deliberated",
                    "Needs Manual Review", "Approving"]
 
 NEEDED_FIGURES = ["income", "debts", "deposit", "propertyValue", "termYears", "mlValuation"]
+
+
+class StressTestRequest(BaseModel):
+    rateShockBps: int = Field(ge=100, le=300)               # 100 bps = 1 percentage point
+    priceDropPercent: float = Field(default=0, ge=0, lt=100)
+
 
 def has_all_figures(application):
     # every figure must be a number, and the ones we divide by must be above zero
