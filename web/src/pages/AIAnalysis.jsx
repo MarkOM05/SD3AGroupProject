@@ -3,41 +3,6 @@ import { auth, db } from "../firebase";
 import {collection, getDocs, query, where, doc, getDoc} from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 
-const API_BASE_URL = "https://sd3agroupproject.onrender.com";
-
-// Send a request to the backend API
-async function requestAssessment(endpoint, token, requestData) {
-    const response = await fetch(API_BASE_URL + endpoint, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + token
-        },
-        body: JSON.stringify(requestData)
-    });
-
-    const responseText = await response.text();
-
-    if (!response.ok) {
-        throw new Error(responseText || "API request failed: " + response.status);
-    }
-    if (!responseText.trim()) {
-        throw new Error("The API returned an empty response.");
-    }
-    let result;
-
-    try {
-        result = JSON.parse(responseText);
-    } catch (error) {
-        result = responseText;
-    }
-
-    if (result === null || result === undefined || result === "string") {
-        throw new Error("No usable assessment result was returned.");
-    }
-    return result;
-}
-
 // Format amounts as euros
 function formatEuro(value) {
     return new Intl.NumberFormat("en-IE", {
@@ -81,16 +46,6 @@ function AIAnalysis() {
     const [loading, setLoading] = useState(true);
     const [errorMessage, setErrorMessage] = useState("");
 
-    // Affordability assessment state
-    const [affordabilityStatus, setAffordabilityStatus] = useState("Pending");
-    const [affordabilityResult, setAffordabilityResult] = useState(null);
-    const [affordabilityMessage, setAffordabilityMessage] = useState("");
-
-    // Valuation assessment state
-    const [valuationStatus, setValuationStatus] = useState("Pending");
-    const [valuationResult, setValuationResult] = useState(null);
-    const [valuationMessage, setValuationMessage] = useState("");
-
     // Load applications from Firestore
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -124,6 +79,13 @@ function AIAnalysis() {
                 const applicationList = await Promise.all(
                     snapshot.docs.map(async (document) => {
                         const application = document.data();
+						
+						if (document.id === "hwAIfQ53JkBpIXkLt03A") {
+							console.log(
+								"AGENT LOGS JSON:",
+								JSON.stringify(application.agentLogs, null, 2)
+							);
+						}
 
                         let applicantName = "Unknown Applicant";
 
@@ -144,7 +106,17 @@ function AIAnalysis() {
                     })
                 );
 
+
+console.log("Loaded application IDs:", applicationList.map((application) => application.id));
                 setApplications(applicationList);
+				console.table(applicationList.map((application) => ({
+    id: application.id,
+    applicant: application.applicantName,
+    hasAgentLogs: Boolean(application.agentLogs),
+    agentLogNames: application.agentLogs
+        ? Object.keys(application.agentLogs).join(", ")
+        : "None"
+})));
 
                 if (applicationList.length > 0) {
                     setSelectedApplicationId(applicationList[0].id);
@@ -167,137 +139,33 @@ function AIAnalysis() {
             selectedApplication = application;
         }
     });
+	
+	// Get saved AI results from the selected application
+	let aiDecision = "Not available";
+	let creditMemo = "No credit memo available.";
+	let valuation = 0;
+	let ltv = "Not available";
+	let ltvBand = "Not available";
+	let affordabilityResult = null;
+	let strategistResult = null;
+	let valuationResult = null;
 
-    // Run assessments whenever the selected applicant changes
-    useEffect(() => {
-        let ignore = false;
-        async function runAssessments() {
-            if (!selectedApplication) {
-                return;
-            }
+	if (selectedApplication && selectedApplication.agentLogs) {
+		affordabilityResult = selectedApplication.agentLogs.affordability;
+		console.log("Selected application:", selectedApplication);
+		console.log("Agent logs:", selectedApplication.agentLogs);
+		console.log("Affordability result:", selectedApplication.agentLogs.affordability);
+		strategistResult = selectedApplication.agentLogs.strategist;
+		valuationResult = selectedApplication.agentLogs.valuation;
+	}
 
-            setAffordabilityStatus("Running");
-            setAffordabilityResult(null);
-            setAffordabilityMessage("");
-            setValuationStatus("Running");
-            setValuationResult(null);
-            setValuationMessage("");
-            try {
-                const user = auth.currentUser;
-                if (!user) {
-                    throw new Error("You must be logged in.");
-                }
-
-                const token = await user.getIdToken();
-                // Run Affordability Agent
-                try {
-                    const property = selectedApplication.property;
-
-                    if (!property) {
-                        throw new Error("Property information is missing.");
-                    }
-
-                    const affordabilityData = {
-                        income: Number(selectedApplication.income),
-                        debts: Number(selectedApplication.debts),
-                        deposit: Number(selectedApplication.deposit),
-                        propertyValue: Number(property.askingPrice),
-                        termYears: Number(selectedApplication.termYears)
-                    };
-
-                    if (
-                        !Number.isFinite(affordabilityData.income) ||
-                        !Number.isFinite(affordabilityData.debts) ||
-                        !Number.isFinite(affordabilityData.deposit) ||
-                        !Number.isFinite(affordabilityData.propertyValue) ||
-                        !Number.isFinite(affordabilityData.termYears)
-                    ) {
-                        throw new Error("Some financial information is missing.");
-                    }
-
-                    const result = await requestAssessment(
-                        "/affordability",
-                        token,
-                        affordabilityData
-                    );
-
-                    if (!ignore) {
-                        setAffordabilityResult(result);
-                        setAffordabilityStatus("Complete");
-                    }
-                } catch (error) {
-                    console.error("Affordability API error:", error);
-
-                    if (!ignore) {
-                        setAffordabilityStatus("Failed");
-                        setAffordabilityMessage(error.message);
-                    }
-                }
-
-                // Run Valuation Agent
-                try {
-                    const property = selectedApplication.property;
-
-                    if (!property) {
-                        throw new Error("Property information is missing.");
-                    }
-
-                    const valuationData = {
-                        county: property.county,
-                        sizeSqm: Number(property.sizeSqm),
-                        bedrooms: Number(property.bedrooms),
-                        type: property.type,
-                        berRating: property.berRating
-                    };
-
-                    if (
-                        !valuationData.county ||
-                        !Number.isFinite(valuationData.sizeSqm) ||
-                        !Number.isFinite(valuationData.bedrooms) ||
-                        !valuationData.type ||
-                        !valuationData.berRating
-                    ) {
-                        throw new Error("Some property information is missing.");
-                    }
-
-                    const result = await requestAssessment(
-                        "/valuation",
-                        token,
-                        valuationData
-                    );
-
-                    if (!ignore) {
-                        setValuationResult(result);
-                        setValuationStatus("Complete");
-                    }
-
-                } catch (error) {
-                    console.error("Valuation API error:", error);
-
-                    if (!ignore) {
-                        setValuationStatus("Failed");
-                        setValuationMessage(error.message);
-                    }
-                }
-
-            } catch (error) {
-                console.error("Unable to start assessments:", error);
-
-                if (!ignore) {
-                    setAffordabilityStatus("Failed");
-                    setAffordabilityMessage(error.message);
-
-                    setValuationStatus("Failed");
-                    setValuationMessage(error.message);
-                }
-            }
-        }
-
-        runAssessments();
-        return () => {
-            ignore = true;
-        };
-    }, [selectedApplication]);
+	if (selectedApplication) {
+		aiDecision = selectedApplication.agentDecision || "Not available";
+		creditMemo = selectedApplication.creditMemo || "No credit memo available.";
+		valuation = Number(selectedApplication.mlValuation) || 0;
+		ltv = selectedApplication.ltv;
+		ltvBand = selectedApplication.ltvBand || "Not available";
+	}
 
     return (
         <main className="ai-analysis-page">
@@ -352,92 +220,107 @@ function AIAnalysis() {
                                         <p>Reference: {selectedApplication.id}</p>
                                     </div>
 
-                                    <button type="button" disabled>
-                                        Credit Memo
+                                    <button type="button"
+										disabled={creditMemo === "No credit memo available."}
+										onClick={() => {
+											alert(creditMemo);
+										}}>
+										Credit Memo
                                     </button>
                                 </header>
 
                                 <div className="decision-result">
-                                    <h3>Final Decision: Awaiting Deliberation</h3>
-                                    <p>
-                                        The connected assessments do not yet produce a combined underwriting decision.
-                                    </p>
+                                    <h3>Final Decision: {aiDecision}</h3>
+									<p>
+										Application status: {selectedApplication.status || "Not available"}
+									</p>
                                 </div>
                             </section>
 
                             <section className="agent-results">
 
-                                {/* Affordability Agent */}
-                                <article className="agent-row">
-                                    <div className="agent-content">
-                                        <h3>Affordability Agent</h3>
+								<article className="agent-row">
+									<div className="agent-content">
+										<h3>Affordability Agent</h3>
 
-                                        {affordabilityStatus === "Complete" && affordabilityResult && (
-                                            <>
-                                                <div className="assessment-summary">
-                                                    <div className="assessment-topline">
-                                                        <h4>Affordability Assessment</h4>
-                                                        <span className={affordabilityResult.decision === "PASS" ? "check-pass" : "check-fail"}>
-                                                            {affordabilityResult.decision || "Result returned"}
-                                                        </span>
-                                                    </div>
+										{affordabilityResult && affordabilityResult.output ? (
+											<div className="assessment-summary">
 
-                                                    <div className="assessment-metrics">
-                                                        <div>
-                                                            <span>Loan amount</span>
-                                                            <strong>{formatEuro(affordabilityResult.loan)}</strong>
-                                                        </div>
+												<div className="assessment-topline">
+													<h4>Affordability Assessment</h4>
 
-                                                        <div>
-                                                            <span>Monthly repayment</span>
-                                                            <strong>{formatEuro(affordabilityResult.monthly_repayment)}</strong>
-                                                        </div>
+													<span className={
+														affordabilityResult.output.decision === "PASS"
+															? "check-pass"
+															: "check-fail"
+													}>
+														{affordabilityResult.output.decision}
+													</span>
+												</div>
 
-                                                        <div>
-                                                            <span>Stressed repayment</span>
-                                                            <strong>{formatEuro(affordabilityResult.stressed_repayment)}</strong>
-                                                        </div>
-                                                    </div>
+												<div className="assessment-metrics">
+													<div>
+														<span>Loan amount</span>
+														<strong>
+															{formatEuro(affordabilityResult.output.loan)}
+														</strong>
+													</div>
 
-                                                    <h4>Assessment checks</h4>
-                                                    <AffordabilityChecks reasons={affordabilityResult.reasons} />
+													<div>
+														<span>Monthly repayment</span>
+														<strong>
+															{formatEuro(affordabilityResult.output.monthly_repayment)}
+														</strong>
+													</div>
 
-												{/*
-													<!--{affordabilityResult.explanation && (
-                                                        <div className="assessment-explanation">
-                                                            <h4>Detailed explanation</h4>
-													<p>{affordabilityResult.explanation</p>
-                                                        </div>
-													)}-->
-												*/}
+													<div>
+														<span>Stressed repayment</span>
+														<strong>
+															{formatEuro(affordabilityResult.output.stressed_repayment)}
+														</strong>
+													</div>
 
-                                                    {affordabilityResult.assumptions && (
-                                                        <div className="assessment-assumptions">
-                                                            <h4>Assumptions used</h4>
-                                                            <ul>
-                                                                {affordabilityResult.assumptions.map((assumption, index) => (
-                                                                    <li key={index}>{assumption}</li>
-                                                                ))}
-                                                            </ul>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </>
-                                        )}
+													<div>
+														<span>Confidence</span>
+														<strong>
+															{(affordabilityResult.confidence * 100).toFixed(0)}%
+														</strong>
+													</div>
+												</div>
 
-                                        {affordabilityStatus === "Running" && (
-                                            <p>Running affordability assessment...</p>
-                                        )}
+												<h4>Assessment checks</h4>
 
-                                        {affordabilityMessage && (
-                                            <p className="assessment-error">{affordabilityMessage}</p>
-                                        )}
-                                    </div>
+												<AffordabilityChecks
+													reasons={affordabilityResult.output.reasons}
+												/>
 
-                                    <strong className="agent-pending">
-                                        {affordabilityStatus}
-                                    </strong>
-                                </article>
+												{affordabilityResult.output.assumptions &&
+													affordabilityResult.output.assumptions.length > 0 && (
+														<div className="assessment-assumptions">
+															<h4>Assumptions used</h4>
+
+															<ul>
+																{affordabilityResult.output.assumptions.map(
+																	(assumption, index) => (
+																		<li key={index}>{assumption}</li>
+																	)
+																)}
+															</ul>
+														</div>
+													)}
+
+											</div>
+										) : (
+											<p>No saved affordability assessment available.</p>
+										)}
+									</div>
+
+									<strong className="agent-pending">
+										{affordabilityResult && affordabilityResult.output
+											? affordabilityResult.output.decision
+											: "Not available"}
+									</strong>
+								</article>
 
                                 {/* Market & Macro Agent */}
                                 <article className="agent-row">
@@ -450,50 +333,55 @@ function AIAnalysis() {
                                 </article>
 
                                 {/* Valuation Agent */}
-                                <article className="agent-row">
-                                    <div className="agent-content">
-                                        <h3>Valuation Agent</h3>
+								<article className="agent-row">
+									<div className="agent-content">
+										<h3>Valuation Agent</h3>
 
-                                        {valuationStatus === "Complete" && valuationResult && (
-                                            <div className="valuation-summary">
-                                                <span>Estimated property value</span>
-                                                <strong>
-                                                    {formatEuro(valuationResult.estimatedPrice)}
-                                                </strong>
-                                            </div>
-                                        )}
+										<div className="valuation-summary">
+											<span>Estimated property value</span>
+											<strong>
+												{valuation > 0 ? formatEuro(valuation) : "Not available"}
+											</strong>
+										</div>
 
-                                        {valuationStatus === "Running" && (
-                                            <p>Running property valuation...</p>
-                                        )}
+										<p>
+											Asking price: {formatEuro(
+												Number(selectedApplication.property && selectedApplication.property.askingPrice) || 0
+											)}
+										</p>
+									</div>
 
-                                        {valuationMessage && (
-                                            <p className="assessment-error">{valuationMessage}</p>
-                                        )}
-                                    </div>
-
-                                    <strong className="agent-pending">
-                                        {valuationStatus}
-                                    </strong>
-                                </article>
+									<strong className="agent-pending">
+										{valuation > 0 ? "Complete" : "Not available"}
+									</strong>
+								</article>
 
                                 {/* Underwriting Strategist */}
                                 <article className="agent-row">
                                     <div className="agent-content">
                                         <h3>Underwriting Strategist</h3>
-                                        <p>Awaiting the underwriting API integration.</p>
+										{creditMemo !== "No credit memo available." ? (
+											<div className="assessment-summary">
+												<h4>Saved Credit Assessment</h4>
+												<p>{creditMemo}</p>
+											</div>
+										) : (
+											<p>No saved credit assessment available.</p>
+										)}
                                     </div>
 
-                                    <strong className="agent-pending">Pending</strong>
+                                    <strong className="agent-pending">
+										{creditMemo !== "No credit memo available." ? "Complete" : "Pending"}
+									</strong>
                                 </article>
 
                             </section>
 
                             <section className="agent-reasoning">
                                 <h3>Agent Reasoning</h3>
-                                <p>
-                                    Individual assessment explanations are displayed within their respective agent sections.
-                                </p>
+                                {creditMemo !== "No credit memo available." ? (
+									<p>{creditMemo}</p>
+								) : (<p>No saved agent reasoning is available.</p>)}
                             </section>
                         </>
                     )}

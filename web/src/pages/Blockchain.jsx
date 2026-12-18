@@ -111,13 +111,13 @@ function Blockchain() {
 
 				<tbody>
 					{loading && (
-						<tr>
+						<tr key="loading">
 							<td colSpan="5">Loading blockchain records...</td>
 						</tr>
 					)}
 
 					{!loading && loans.length === 0 && (
-						<tr>
+						<tr key = "empty">
 							<td colSpan="5">blockchain records found.</td>
 						</tr>
 					)}
