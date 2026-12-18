@@ -2,6 +2,7 @@ from listing_agent import run_listing_agent
 import json
 import os
 from typing import Literal, Optional
+print("test")
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
