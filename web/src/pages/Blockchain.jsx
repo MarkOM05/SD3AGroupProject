@@ -17,7 +17,8 @@ function Blockchain() {
 			try {
 				const snapshot = await getDocs(collection(db, "applications"));
 
-				const blockchainLoans = snapshot.docs.map(async (document) => {
+				const blockchainLoans = await Promise.all(
+					snapshot.docs.map(async (document) => {
 					const data = document.data();
 					
 					let borrowerName = "Unknown Borrower";
@@ -33,6 +34,8 @@ function Blockchain() {
 
 					return {
 						loan: document.id,
+						borrowerName: borrowerName,
+						borrowerId: data.borrowerId || "",
 						aprBps: data.aprBps,
 						termYears: data.termYears,
 						amount: data.property && data.property.askingPrice
@@ -44,7 +47,8 @@ function Blockchain() {
 						auditTxHash: data.auditTxHash || "",
 						auditRecord: data.auditRecord || ""
 					};
-				});
+				})
+				);
 
 				setLoans(blockchainLoans);
 			} catch (error) {
