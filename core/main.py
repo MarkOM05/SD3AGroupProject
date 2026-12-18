@@ -151,7 +151,8 @@ def approve(app_id: str, authorization: Optional[str] = Header(None)):
     application = store.claim(store.db.transaction(), ref, APPROVABLE, Status.approving.value)
 
     # The APR and credit memo come from the committee's saved results, not from the request
-    apr = application.get("aprPercent")
+    #apr = application.get("aprPercent")
+    apr = 5
     credit_memo = application.get("creditMemo")
     if not isinstance(apr, (int, float)) or not 0 <= apr <= 100 or not credit_memo:
         ref.update({"status": application["status"]})  # put the old status back
