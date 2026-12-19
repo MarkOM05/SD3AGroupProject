@@ -78,13 +78,22 @@ function AIAnalysis() {
                 const snapshot = await getDocs(applicationsQuery);
                 const applicationList = await Promise.all(
                     snapshot.docs.map(async (document) => {
-                        const application = document.data();
+						const application = document.data();
+                        const agentLogsSnapshot = await getDocs(
+							collection(db, "applications", document.id, "agentLogs")
+						);
+
+						const agentLogs = {};
+
+						agentLogsSnapshot.forEach((agentDocument) => {
+							agentLogs[agentDocument.id] = agentDocument.data();
+						});
 						
 						if (document.id === "hwAIfQ53JkBpIXkLt03A") {
-							console.log(
-								"AGENT LOGS JSON:",
-								JSON.stringify(application.agentLogs, null, 2)
-							);
+							console.log("AGENT LOGS JSON:");
+							console.log("FIELD NAMES:", Object.keys(application));
+							console.log("AGENT LOGS EXISTS:", Object.hasOwn(application, "agentLogs"));
+							console.log("FULL DOCUMENT:", JSON.stringify(application, null, 2));
 						}
 
                         let applicantName = "Unknown Applicant";
@@ -101,7 +110,8 @@ function AIAnalysis() {
                         return {
                             ...application,
                             id: document.id,
-                            applicantName: applicantName
+                            applicantName: applicantName,
+							agentLogs: agentLogs
                         };
                     })
                 );
@@ -149,6 +159,8 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 	let affordabilityResult = null;
 	let strategistResult = null;
 	let valuationResult = null;
+	let marketResult = null;
+	let marketReasons = [];
 
 	if (selectedApplication && selectedApplication.agentLogs) {
 		affordabilityResult = selectedApplication.agentLogs.affordability;
@@ -157,6 +169,15 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 		console.log("Affordability result:", selectedApplication.agentLogs.affordability);
 		strategistResult = selectedApplication.agentLogs.strategist;
 		valuationResult = selectedApplication.agentLogs.valuation;
+		marketResult = selectedApplication.agentLogs.market;
+
+		if (marketResult) {
+			if (marketResult.reasons) {
+				marketReasons = marketResult.reasons;
+			} else if (marketResult.output && marketResult.output.reasons) {
+				marketReasons = marketResult.output.reasons;
+			}
+		}
 	}
 
 	if (selectedApplication) {
@@ -239,16 +260,14 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 
                             <section className="agent-results">
 
+								{/*affordability Agent*/}
 								<article className="agent-row">
 									<div className="agent-content">
 										<h3>Affordability Agent</h3>
-
 										{affordabilityResult && affordabilityResult.output ? (
 											<div className="assessment-summary">
-
 												<div className="assessment-topline">
 													<h4>Affordability Assessment</h4>
-
 													<span className={
 														affordabilityResult.output.decision === "PASS"
 															? "check-pass"
@@ -257,7 +276,6 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 														{affordabilityResult.output.decision}
 													</span>
 												</div>
-
 												<div className="assessment-metrics">
 													<div>
 														<span>Loan amount</span>
@@ -265,21 +283,18 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 															{formatEuro(affordabilityResult.output.loan)}
 														</strong>
 													</div>
-
 													<div>
 														<span>Monthly repayment</span>
 														<strong>
 															{formatEuro(affordabilityResult.output.monthly_repayment)}
 														</strong>
 													</div>
-
 													<div>
 														<span>Stressed repayment</span>
 														<strong>
 															{formatEuro(affordabilityResult.output.stressed_repayment)}
 														</strong>
 													</div>
-
 													<div>
 														<span>Confidence</span>
 														<strong>
@@ -293,22 +308,6 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 												<AffordabilityChecks
 													reasons={affordabilityResult.output.reasons}
 												/>
-
-												{affordabilityResult.output.assumptions &&
-													affordabilityResult.output.assumptions.length > 0 && (
-														<div className="assessment-assumptions">
-															<h4>Assumptions used</h4>
-
-															<ul>
-																{affordabilityResult.output.assumptions.map(
-																	(assumption, index) => (
-																		<li key={index}>{assumption}</li>
-																	)
-																)}
-															</ul>
-														</div>
-													)}
-
 											</div>
 										) : (
 											<p>No saved affordability assessment available.</p>
@@ -323,14 +322,23 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 								</article>
 
                                 {/* Market & Macro Agent */}
-                                <article className="agent-row">
-                                    <div className="agent-content">
-                                        <h3>Market & Macro Agent</h3>
-                                        <p>Agent not yet connected to the API.</p>
-                                    </div>
+								<article className="agent-row">
+									<div className="agent-content">
+										<h3>Market & Macro Agent</h3>
 
-                                    <strong className="agent-pending">Pending</strong>
-                                </article>
+										{marketReasons.length > 0 ? (
+											<ul>
+												{marketReasons.map((reason, index) => (
+													<li key={index}>{reason}</li>
+												))}
+											</ul>
+										) : (
+											<p>No market assessment available.</p>
+										)}
+									</div>
+
+									<strong className="agent-complete">Complete</strong>
+								</article>
 
                                 {/* Valuation Agent */}
 								<article className="agent-row">
@@ -357,23 +365,31 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 								</article>
 
                                 {/* Underwriting Strategist */}
-                                <article className="agent-row">
-                                    <div className="agent-content">
-                                        <h3>Underwriting Strategist</h3>
-										{creditMemo !== "No credit memo available." ? (
-											<div className="assessment-summary">
-												<h4>Saved Credit Assessment</h4>
-												<p>{creditMemo}</p>
-											</div>
-										) : (
-											<p>No saved credit assessment available.</p>
-										)}
-                                    </div>
+								<article className="agent-row">
+									<div className="agent-content">
+										<h3>Underwriting Strategist</h3>
 
-                                    <strong className="agent-pending">
-										{creditMemo !== "No credit memo available." ? "Complete" : "Pending"}
-									</strong>
-                                </article>
+										{strategistResult ? (
+											<>
+												<p>
+													<strong>Decision:</strong>{" "}
+													{strategistResult.output.decision}
+												</p>
+
+												<p>
+													<strong>Confidence:</strong>{" "}
+													{strategistResult.output.confidence}
+												</p>
+
+												<p>
+													<strong>Reasoning:</strong>{" "}
+													{strategistResult.output.reasoning}
+												</p>
+											</>
+										) : (<p>No underwriting assessment available.</p>)}
+									</div>
+									<strong className="agent-complete">Complete</strong>
+								</article>
 
                             </section>
 
