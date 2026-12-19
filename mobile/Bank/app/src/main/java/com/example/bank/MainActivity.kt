@@ -1412,11 +1412,46 @@ fun LoanStatusScreen(navController: NavController) {
                 if (!l.declineReason.isNullOrBlank()) {
                     Spacer(Modifier.height(12.dp))
                     val isDecline = l.status == "Declined"
-                    Text(
-                        text = if (isDecline) "Decline reason: ${l.declineReason}"
-                        else "Underwriter reasoning: ${l.declineReason}",
-                        color = if (isDecline) Color.Red else text
-                    )
+                    val cleaned = l.declineReason!!
+                        .replace("**", "")
+                        .replace("###", "")
+                        .replace("---", "")
+                        .replace("\r\n", "\n")
+                        .trim()
+                    val nonEmpty = cleaned.lines().filter { it.isNotBlank() }
+                    val hasMore = nonEmpty.size > 3
+                    var expanded by remember { mutableStateOf(false) }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = card),
+                        elevation = CardDefaults.cardElevation(2.dp)
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                text = if (isDecline) "Decline Reason" else "Underwriter Reasoning",
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDecline) Color.Red else primary
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = if (expanded) cleaned else nonEmpty.take(3).joinToString("\n"),
+                                color = text,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            )
+                            if (hasMore) {
+                                Spacer(Modifier.height(8.dp))
+                                TextButton(onClick = { expanded = !expanded }) {
+                                    Text(
+                                        text = if (expanded) "Show less" else "Read full reasoning",
+                                        color = primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(24.dp))
