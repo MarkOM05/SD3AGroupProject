@@ -179,4 +179,15 @@ class BankLogicTest {
     fun berValues_has15() {
         assertEquals(15, BankLogic.berValues().size)
     }
+
+    // Daft Unit Tests
+
+    @Test
+    fun listingUrl_daft_isSupported() {
+        assertTrue(
+            BankLogic.isSupportedListingUrl(
+                "https://www.daft.ie/for-sale/70-the-glade-athenry-co-galway/6746675"
+            )
+        )
+    }
 }

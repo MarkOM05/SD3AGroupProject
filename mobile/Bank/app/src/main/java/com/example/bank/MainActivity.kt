@@ -591,6 +591,118 @@ fun SignupScreen(navController: NavController) {
 }
 
 // =============================================================================
+// Custom Feature
+// =============================================================================
+
+private val SUPPORTED_LISTING_SITES = listOf("daft.ie")
+
+private fun isSupportedListingUrl(raw: String): Boolean {
+    val url = raw.trim().lowercase()
+    if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+    return SUPPORTED_LISTING_SITES.any { url.contains(it) }
+}
+
+@Composable
+fun ListingImportSection(onParsed: (ParsedListing) -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+
+    var showImport by remember { mutableStateOf(true) }
+    var link by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    if (!showImport) {
+        OutlinedButton(
+            onClick = { showImport = true; error = null },
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) { Text("Import from Listing (Daft.ie)", color = primary) }
+        Spacer(Modifier.height(16.dp))
+        return
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = link,
+            onValueChange = { link = it; error = null },
+            label = { Text("Daft.ie listing link") },
+            placeholder = { Text("https://www.daft.ie/for-sale/...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+
+        error?.let {
+            Text(it, color = Color.Red, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+        }
+
+        OutlinedButton(
+            onClick = {
+                val trimmed = link.trim()
+                if (trimmed.isEmpty()) { error = "Enter a listing link"; return@OutlinedButton }
+                if (!BankLogic.isSupportedListingUrl(trimmed)) {
+                    error = "Enter a valid link from Daft.ie"; return@OutlinedButton
+                }
+                if (isLoading) return@OutlinedButton
+
+                scope.launch {
+                    isLoading = true
+                    error = null
+                    try {
+                        val token = FirebaseAuth.getInstance().currentUser
+                            ?.getIdToken(false)?.await()?.token
+                        val res = RetrofitClient.api.parseListing(
+                            auth = "Bearer ${token ?: ""}",
+                            body = ParseListingRequest(trimmed)
+                        )
+
+                        if (res.isSuccessful && res.body() != null) {
+                            val parsed = res.body()!!
+                            val nothingRead = parsed.county == null && parsed.sizeSqm == null &&
+                                    parsed.bedrooms == null && parsed.type == null &&
+                                    parsed.berRating == null && parsed.askingPrice == null
+
+                            if (nothingRead) {
+                                error = "Nothing could be read from that listing — fill in the fields below"
+                            } else {
+                                onParsed(parsed)
+                                showImport = false
+                                link = ""
+                            }
+                        } else {
+                            error = when {
+                                res.code() == 503 -> "Listing import is unavailable right now — fill in the fields below"
+                                else -> "Could not read listing — fill in the fields below"
+                            }
+                        }
+                    } catch (e: Exception) {
+                        error = "No connection — try again when online"
+                    } finally {
+                        isLoading = false
+                    }
+                }
+            },
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = primary,
+                    strokeWidth = 2.dp
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Reading listing...")
+            } else {
+                Text("Import", color = primary)
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+// =============================================================================
 //  Affordability
 // =============================================================================
 @Composable
@@ -627,7 +739,6 @@ fun Affordability(navController: NavController, title: String) {
         Spacer(Modifier.height(16.dp))
         Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = text)
         Spacer(Modifier.height(16.dp))
-
         Text("Household Details", fontWeight = FontWeight.Bold, color = primary)
         Spacer(Modifier.height(8.dp))
 
@@ -695,6 +806,16 @@ fun Affordability(navController: NavController, title: String) {
         Text("Property Details", fontWeight = FontWeight.Bold, color = primary)
         Spacer(Modifier.height(8.dp))
 
+        Spacer(Modifier.height(16.dp))
+
+        ListingImportSection { p ->
+            p.county?.let { c -> COUNTIES.find { it.equals(c, true) }?.let { county = it } }
+            p.sizeSqm?.let { sizeSqm = it.toString() }
+            p.bedrooms?.let { bedrooms = it.toString() }
+            p.type?.let { t -> PROPERTY_TYPES.find { it.equals(t, true) }?.let { propertyType = it } }
+            p.berRating?.let { b -> BER_VALUES.find { it.equals(b, true) }?.let { ber = it } }
+            p.askingPrice?.let { propertyValue = it.toString() }
+        }
         CustomDropdown("County", county, COUNTIES, { county = it })
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
@@ -734,9 +855,19 @@ fun Affordability(navController: NavController, title: String) {
                     Spacer(Modifier.height(8.dp))
 
                     if (isPass) {
-                        Text("Pass", color = Color(0xFF2E7D32), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Pass",
+                            color = Color(0xFF2E7D32),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     } else {
-                        Text("Fail", color = Color.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Fail",
+                            color = Color.Red,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         val reasons = raw.substringAfter("\n\n").split("\n")
                         reasons.forEach { reason ->
                             if (reason.isNotBlank()) {
@@ -781,7 +912,10 @@ fun Affordability(navController: NavController, title: String) {
                 }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = primary,
+                contentColor = onPrimary
+            ),
             enabled = !isChecking
         ) {
             Text(if (isChecking) "Checking..." else "Check Affordability")
@@ -805,9 +939,11 @@ fun Affordability(navController: NavController, title: String) {
                     incomeInt == null || depositInt == null || propValInt == null -> {
                         errorMsg = "Please fill all financial fields correctly."; return@Button
                     }
+
                     sizeVal == null || sizeVal <= 0 -> {
                         errorMsg = "Floor area must be a positive number"; return@Button
                     }
+
                     bedVal == null || bedVal < 0 -> {
                         errorMsg = "Bedrooms must be 0 or more"; return@Button
                     }
@@ -832,10 +968,12 @@ fun Affordability(navController: NavController, title: String) {
                             isFirstTime = isFirstTimeBuyer,
                             property = property
                         )
-                        val token = FirebaseAuth.getInstance().currentUser!!.getIdToken(false).await().token
+                        val token =
+                            FirebaseAuth.getInstance().currentUser!!.getIdToken(false).await().token
                         val res = RetrofitClient.api.createApplication("Bearer $token", form)
                         if (res.isSuccessful) {
-                            Toast.makeText(context, "Application submitted", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Application submitted", Toast.LENGTH_LONG)
+                                .show()
                         } else {
                             errorMsg = "Submit failed (${res.code()}): ${res.errorBody()?.string()}"
                         }
@@ -847,7 +985,10 @@ fun Affordability(navController: NavController, title: String) {
                 }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = primary,
+                contentColor = onPrimary
+            ),
             enabled = !isSubmitting
         ) {
             Text(if (isSubmitting) "Submitting..." else "Submit Full Application")
@@ -893,6 +1034,15 @@ fun FairPriceCheckerScreen(navController: NavController) {
         Spacer(Modifier.height(16.dp))
         Text("Fair Price Checker", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = text)
         Spacer(Modifier.height(16.dp))
+
+        ListingImportSection { p ->
+            p.county?.let { c -> COUNTIES.find { it.equals(c, true) }?.let { county = it } }
+            p.sizeSqm?.let { sizeSqm = it.toString() }
+            p.bedrooms?.let { bedrooms = it.toString() }
+            p.type?.let { t -> PROPERTY_TYPES.find { it.equals(t, true) }?.let { propertyType = it } }
+            p.berRating?.let { b -> BER_VALUES.find { it.equals(b, true) }?.let { ber = it } }
+            p.askingPrice?.let { askingPrice = it.toString() }
+        }
 
         CustomDropdown("County", county, COUNTIES, { county = it })
         Spacer(Modifier.height(8.dp))
@@ -1898,6 +2048,14 @@ object BankLogic {
     fun resolveBrokerId(assignedBrokerId: String?, brokerId: String?, assignedBroker: String?): String? =
         assignedBrokerId ?: brokerId ?: assignedBroker
 
+    /**
+     * Check whether a listing URL is supported.
+     */
+    fun isSupportedListingUrl(raw: String): Boolean {
+        val url = raw.trim().lowercase()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        return listOf("daft.ie").any { url.contains(it) }
+    }
     /**
      * Sanity check for the static dropdown lists.
      */
