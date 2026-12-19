@@ -1,9 +1,7 @@
 package com.example.bank
 
-import android.app.Activity
 import android.content.Context
 import android.os.Bundle
-import android.util.Log.e
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,11 +36,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.bank.ui.theme.BankTheme
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.stripe.android.PaymentConfiguration
 import com.stripe.android.paymentsheet.PaymentSheet
 import com.stripe.android.paymentsheet.PaymentSheetResult
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import okhttp3.OkHttpClient
@@ -56,14 +56,6 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.Response
 import java.util.concurrent.TimeUnit
-
-// =============================================================================
-//  Session state
-// =============================================================================
-object SessionState {
-    var currentApplicationId by mutableStateOf<String?>(null)
-    var currentUserId by mutableStateOf<String?>(null)
-}
 
 // =============================================================================
 //  Navigation Routes
@@ -117,8 +109,7 @@ data class PropertySpec(
     val askingPrice: Int
 )
 
-data class ValuationResponse(
-    val estimatedPrice: Double)
+data class ValuationResponse(val estimatedPrice: Double)
 
 data class AffordabilityIn(
     val income: Int,
@@ -128,8 +119,25 @@ data class AffordabilityIn(
     val termYears: Int
 )
 
-data class StressTestCreate(
-    val rateShockBps: Int
+data class StressTestCreate(val rateShockBps: Int)
+
+data class ParseListingRequest(val url: String)
+
+data class ParsedListing(
+    val county: String? = null,
+    val sizeSqm: Int? = null,
+    val bedrooms: Int? = null,
+    val type: String? = null,
+    val berRating: String? = null,
+    val askingPrice: Int? = null
+)
+
+data class ChatMessage(
+    val id: String,
+    val senderId: String,
+    val senderRole: String,
+    val text: String,
+    val timestamp: Long
 )
 
 data class CreatePaymentIntentRequest(val applicationId: String, val purpose: String)
@@ -150,8 +158,9 @@ interface BankApi {
 
     @POST("/valuation")
     suspend fun valuation(@Body spec: PropertySpec): ValuationResponse
+
     @POST("/affordability-estimate")
-    suspend fun affordability(@Body input: AffordabilityIn): AffordabilityResponse //I NEVER KNOW IS IT STRING OR AFFORDRESPONSE
+    suspend fun affordability(@Body input: AffordabilityIn): AffordabilityResponse
 
     @POST("/applications/{app_id}/deliberate")
     suspend fun deliberate(@Path("app_id") appId: String): String
@@ -176,6 +185,12 @@ interface BankApi {
         @Header("Authorization") auth: String,
         @Body body: CreatePaymentIntentRequest
     ): CreatePaymentIntentResponse
+
+    @POST("/parseListing")
+    suspend fun parseListing(
+        @Header("Authorization") auth: String,
+        @Body body: ParseListingRequest
+    ): Response<ParsedListing>
 }
 
 // =============================================================================
@@ -236,7 +251,7 @@ data class LoanStatusView(
 )
 
 // =============================================================================
-//  Activity & Theme state
+//  Activity
 // =============================================================================
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -247,22 +262,12 @@ class MainActivity : ComponentActivity() {
         )
         enableEdgeToEdge()
         setContent {
-            BankTheme(darkTheme = isDarkMode) {
-                MainApp()
+            var darkMode by rememberSaveable { mutableStateOf(false) }
+            BankTheme(darkTheme = darkMode) {
+                MainApp(darkMode = darkMode, onToggleDarkMode = { darkMode = !darkMode })
             }
         }
     }
-}
-
-var isDarkMode by mutableStateOf(false)
-
-// =============================================================================
-//  Context Helper for Stripe
-// =============================================================================
-fun Context.findActivity(): ComponentActivity? = when (this) {
-    is ComponentActivity -> this
-    is android.content.ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 // =============================================================================
@@ -270,95 +275,84 @@ fun Context.findActivity(): ComponentActivity? = when (this) {
 // =============================================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainApp() {
+fun MainApp(darkMode: Boolean, onToggleDarkMode: () -> Unit) {
     val navController = rememberNavController()
-
-    val backgroundColor = if (isDarkMode) Color(0xFF121212) else Color(0xFFF7F8FA)
-    val textColor = if (isDarkMode) Color.White else Color.Black
-    val primaryColor = if (isDarkMode) Color(0xFFFFD100) else Color(0xFF003366)
-    val cardColor = if (isDarkMode) Color(0xFF1E1E1E) else Color(0xFFFFFFFF)
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val isAuthScreen = currentRoute == "login" || currentRoute == "signup"
     val isDashboard = currentRoute == Screen.Dashboard.route
 
-    MaterialTheme(
-        colorScheme = if (isDarkMode) darkColorScheme() else lightColorScheme()
-    ) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = backgroundColor,
-            topBar = {
-                if (!isAuthScreen) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = if (isDashboard) "Dashboard" else "AL Agentic Lender",
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        navigationIcon = {
-                            if (!isDashboard) {
-                                IconButton(onClick = {
-                                    navController.navigate(Screen.Dashboard.route) {
-                                        popUpTo(Screen.Dashboard.route) { inclusive = true }
-                                    }
-                                }) {
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowBack,
-                                        contentDescription = "Back to Dashboard",
-                                        tint = if (isDarkMode) Color.Black else Color.White
-                                    )
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            if (!isAuthScreen) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = if (isDashboard) "Dashboard" else "AL Agentic Lender",
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    navigationIcon = {
+                        if (!isDashboard) {
+                            IconButton(onClick = {
+                                navController.navigate(Screen.Dashboard.route) {
+                                    popUpTo(Screen.Dashboard.route) { inclusive = true }
                                 }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = primaryColor,
-                            titleContentColor = if (isDarkMode) Color.Black else Color.White
-                        ),
-                        actions = {
-                            IconButton(onClick = { isDarkMode = !isDarkMode }) {
+                            }) {
                                 Icon(
-                                    imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    contentDescription = "Toggle Theme",
-                                    tint = if (isDarkMode) Color.Black else Color.White
+                                    imageVector = Icons.Default.ArrowBack,
+                                    contentDescription = "Back to Dashboard"
                                 )
                             }
                         }
-                    )
-                }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                        actionIconContentColor = Color.Black
+                    ),
+                    actions = {
+                        IconButton(onClick = onToggleDarkMode) {
+                            Icon(
+                                imageVector = if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = "Toggle theme"
+                            )
+                        }
+                    }
+                )
             }
-        ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = "login",
-                modifier = Modifier.padding(innerPadding)
-            ) {
-                composable("login") { LoginScreen(navController, textColor, primaryColor) }
-                composable("signup") { SignupScreen(navController, textColor, primaryColor) }
-                composable(Screen.Dashboard.route) { DashboardScreen(navController, textColor, primaryColor, cardColor) }
-                composable(Screen.Affordability.route) { Affordability(navController, "Affordability & Loan", textColor, primaryColor, cardColor) }
-                composable(Screen.PropertyChecker.route) { FairPriceCheckerScreen(navController, textColor, primaryColor, cardColor) }
-                composable(Screen.LoanStatus.route) { LoanStatusScreen(navController, textColor, primaryColor, cardColor) }
-                composable(Screen.Payments.route) { PaymentsScreen(navController, textColor, primaryColor, cardColor) }
-                composable(Screen.Contact.route) { PlaceholderScreen(navController, "Broker / Official Contact", textColor, primaryColor) }
-                composable(Screen.Support.route) { PlaceholderScreen(navController, "Support & Reviews", textColor, primaryColor) }
-            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = "login",
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable("login") { LoginScreen(navController) }
+            composable("signup") { SignupScreen(navController) }
+            composable(Screen.Dashboard.route) { DashboardScreen(navController) }
+            composable(Screen.Affordability.route) { Affordability(navController, "Affordability & Loan") }
+            composable(Screen.PropertyChecker.route) { FairPriceCheckerScreen(navController) }
+            composable(Screen.LoanStatus.route) { LoanStatusScreen(navController) }
+            composable(Screen.Payments.route) { PaymentsScreen(navController) }
+            composable(Screen.Contact.route) { MessagesScreen(navController) }
+            composable(Screen.Support.route) { SupportReviewsScreen(navController) }
         }
     }
 }
 
 // =============================================================================
-//  Dashboard (Grid of Buttons)
+//  Dashboard
 // =============================================================================
 @Composable
-fun DashboardScreen(
-    navController: NavController,
-    textColor: Color,
-    primaryColor: Color,
-    cardColor: Color
-) {
+fun DashboardScreen(navController: NavController) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val card = MaterialTheme.colorScheme.surface
+
     val items = listOf(
         Screen.Affordability,
         Screen.PropertyChecker,
@@ -372,18 +366,8 @@ fun DashboardScreen(
         modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = "Welcome Back",
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
-            color = textColor
-        )
-        Text(
-            text = "What would you like to do today?",
-            fontSize = 16.sp,
-            color = Color.Gray
-        )
-
+        Text("Welcome Back", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = text)
+        Text("What would you like to do today?", fontSize = 16.sp, color = Color.Gray)
         Spacer(Modifier.height(16.dp))
 
         items.forEach { screen ->
@@ -392,7 +376,7 @@ fun DashboardScreen(
                     .fillMaxWidth()
                     .height(80.dp)
                     .clickable { navController.navigate(screen.route) },
-                colors = CardDefaults.cardColors(containerColor = cardColor),
+                colors = CardDefaults.cardColors(containerColor = card),
                 elevation = CardDefaults.cardElevation(4.dp)
             ) {
                 Row(
@@ -402,16 +386,11 @@ fun DashboardScreen(
                     Icon(
                         imageVector = screen.icon,
                         contentDescription = screen.label,
-                        tint = primaryColor,
+                        tint = primary,
                         modifier = Modifier.size(32.dp)
                     )
                     Spacer(Modifier.width(16.dp))
-                    Text(
-                        text = screen.label,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textColor
-                    )
+                    Text(screen.label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = text)
                 }
             }
         }
@@ -422,11 +401,11 @@ fun DashboardScreen(
 //  Login
 // =============================================================================
 @Composable
-fun LoginScreen(
-    navController: NavController,
-    textColor: Color,
-    primaryColor: Color
-) {
+fun LoginScreen(navController: NavController) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -440,11 +419,11 @@ fun LoginScreen(
         Icon(
             imageVector = Icons.Default.AccountBalance,
             contentDescription = "Bank Logo",
-            tint = primaryColor,
+            tint = primary,
             modifier = Modifier.size(64.dp)
         )
         Spacer(Modifier.height(16.dp))
-        Text("AL Agentic Lender", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Text("AL Agentic Lender", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = text)
         Spacer(Modifier.height(32.dp))
 
         OutlinedTextField(
@@ -470,11 +449,10 @@ fun LoginScreen(
                     return@Button
                 }
                 isLoading = true
-                val auth = FirebaseAuth.getInstance()
-                auth.signInWithEmailAndPassword(email.trim(), password)
-                    .addOnSuccessListener { result ->
+                FirebaseAuth.getInstance()
+                    .signInWithEmailAndPassword(email.trim(), password)
+                    .addOnSuccessListener {
                         isLoading = false
-                        SessionState.currentUserId = result.user?.uid
                         Toast.makeText(context, "Login successful", Toast.LENGTH_SHORT).show()
                         navController.navigate(Screen.Dashboard.route) {
                             popUpTo("login") { inclusive = true }
@@ -485,11 +463,11 @@ fun LoginScreen(
                         Toast.makeText(context, "Login failed: ${e.message}", Toast.LENGTH_LONG).show()
                     }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+            colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary),
             modifier = Modifier.fillMaxWidth().height(50.dp),
             enabled = !isLoading
         ) {
-            Text(if (isLoading) "Logging in..." else "Login", color = textColor)
+            Text(if (isLoading) "Logging in..." else "Login")
         }
 
         Spacer(Modifier.height(16.dp))
@@ -498,7 +476,7 @@ fun LoginScreen(
             onClick = { navController.navigate("signup") },
             modifier = Modifier.fillMaxWidth().height(50.dp)
         ) {
-            Text("Sign up", color = primaryColor)
+            Text("Sign up", color = primary)
         }
     }
 }
@@ -507,11 +485,11 @@ fun LoginScreen(
 //  Sign Up
 // =============================================================================
 @Composable
-fun SignupScreen(
-    navController: NavController,
-    textColor: Color,
-    primaryColor: Color
-) {
+fun SignupScreen(navController: NavController) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -530,11 +508,11 @@ fun SignupScreen(
         Icon(
             imageVector = Icons.Default.AccountBalance,
             contentDescription = "Bank Logo",
-            tint = primaryColor,
+            tint = primary,
             modifier = Modifier.size(64.dp)
         )
         Spacer(Modifier.height(16.dp))
-        Text("Create Account", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Text("Create Account", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = text)
         Spacer(Modifier.height(32.dp))
 
         OutlinedTextField(
@@ -582,7 +560,6 @@ fun SignupScreen(
                             db.collection("users").document(uid).set(userData)
                                 .addOnSuccessListener {
                                     isLoading = false
-                                    SessionState.currentUserId = uid
                                     Toast.makeText(context, "Account created!", Toast.LENGTH_SHORT).show()
                                     navController.navigate(Screen.Dashboard.route) {
                                         popUpTo("login") { inclusive = true }
@@ -599,15 +576,16 @@ fun SignupScreen(
                         Toast.makeText(context, "Signup failed: ${e.message}", Toast.LENGTH_LONG).show()
                     }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+            colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary),
             modifier = Modifier.fillMaxWidth().height(50.dp),
             enabled = !isLoading
         ) {
-            Text(if (isLoading) "Creating account..." else "Sign Up", color = textColor)
+            Text(if (isLoading) "Creating account..." else "Sign Up")
         }
+
         Spacer(Modifier.height(16.dp))
         TextButton(onClick = { navController.popBackStack() }) {
-            Text("Already have an account? Log in", color = primaryColor)
+            Text("Already have an account? Log in", color = primary)
         }
     }
 }
@@ -616,13 +594,12 @@ fun SignupScreen(
 //  Affordability
 // =============================================================================
 @Composable
-fun Affordability(
-    navController: NavController,
-    title: String,
-    textColor: Color,
-    primaryColor: Color,
-    cardColor: Color
-) {
+fun Affordability(navController: NavController, title: String) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val card = MaterialTheme.colorScheme.surface
+
     var income by remember { mutableStateOf("") }
     var monthlyDebt by remember { mutableStateOf("") }
     var deposit by remember { mutableStateOf("") }
@@ -632,7 +609,6 @@ fun Affordability(
     var numAdults by remember { mutableStateOf("1") }
     var numChildren by remember { mutableStateOf("0") }
 
-    // property details, same dropdowns as the fair price checker
     var county by remember { mutableStateOf(COUNTIES.first()) }
     var sizeSqm by remember { mutableStateOf("") }
     var bedrooms by remember { mutableStateOf("") }
@@ -647,15 +623,12 @@ fun Affordability(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
-    ) {
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(16.dp))
-        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = text)
         Spacer(Modifier.height(16.dp))
 
-        // --- HOUSEHOLD DETAILS ---
-        Text("Household Details", fontWeight = FontWeight.Bold, color = primaryColor)
+        Text("Household Details", fontWeight = FontWeight.Bold, color = primary)
         Spacer(Modifier.height(8.dp))
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -676,18 +649,15 @@ fun Affordability(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = isFirstTimeBuyer, onCheckedChange = { isFirstTimeBuyer = it })
-            Text("First-Time Buyer", color = textColor)
+            Text("First-Time Buyer", color = text)
         }
 
         Spacer(Modifier.height(16.dp))
-
-        // --- FINANCIALS ---
-        Text("Financials", fontWeight = FontWeight.Bold, color = primaryColor)
+        Text("Financials", fontWeight = FontWeight.Bold, color = primary)
         Spacer(Modifier.height(8.dp))
 
         OutlinedTextField(
             value = income, onValueChange = { income = it },
-            // the backend treats this as gross yearly income
             label = { Text("Gross Yearly Income (€)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
@@ -722,19 +692,10 @@ fun Affordability(
         )
 
         Spacer(Modifier.height(16.dp))
-
-        // --- PROPERTY DETAILS ---
-        // only needed for the full application, the quick affordability check ignores them
-        Text("Property Details", fontWeight = FontWeight.Bold, color = primaryColor)
+        Text("Property Details", fontWeight = FontWeight.Bold, color = primary)
         Spacer(Modifier.height(8.dp))
 
-        CustomDropdown(
-            label = "County",
-            selectedOption = county,
-            options = COUNTIES,
-            onOptionSelected = { county = it },
-            textColor = textColor
-        )
+        CustomDropdown("County", county, COUNTIES, { county = it })
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = sizeSqm, onValueChange = { sizeSqm = it },
@@ -750,21 +711,9 @@ fun Affordability(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
-        CustomDropdown(
-            label = "Property Type",
-            selectedOption = propertyType,
-            options = PROPERTY_TYPES,
-            onOptionSelected = { propertyType = it },
-            textColor = textColor
-        )
+        CustomDropdown("Property Type", propertyType, PROPERTY_TYPES, { propertyType = it })
         Spacer(Modifier.height(8.dp))
-        CustomDropdown(
-            label = "BER Rating",
-            selectedOption = ber,
-            options = BER_VALUES,
-            onOptionSelected = { ber = it },
-            textColor = textColor
-        )
+        CustomDropdown("BER Rating", ber, BER_VALUES, { ber = it })
 
         Spacer(Modifier.height(24.dp))
 
@@ -777,24 +726,21 @@ fun Affordability(
             val isPass = raw.contains("Pass", ignoreCase = true)
             Card(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                colors = CardDefaults.cardColors(containerColor = cardColor),
+                colors = CardDefaults.cardColors(containerColor = card),
                 elevation = CardDefaults.cardElevation(4.dp)
             ) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Affordability Result", fontWeight = FontWeight.Bold, color = textColor)
+                    Text("Affordability Result", fontWeight = FontWeight.Bold, color = text)
                     Spacer(Modifier.height(8.dp))
 
-                    // Display Pass in Green, Fail in Red
                     if (isPass) {
                         Text("Pass", color = Color(0xFF2E7D32), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     } else {
                         Text("Fail", color = Color.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-
-                        // Show the reasons in black text below the Fail
                         val reasons = raw.substringAfter("\n\n").split("\n")
                         reasons.forEach { reason ->
                             if (reason.isNotBlank()) {
-                                Text(reason, color = Color.Black, fontSize = 14.sp)
+                                Text(reason, color = text, fontSize = 14.sp)
                                 Spacer(Modifier.height(4.dp))
                             }
                         }
@@ -822,22 +768,11 @@ fun Affordability(
                 scope.launch {
                     isChecking = true
                     try {
-                        val affordInput = AffordabilityIn(
-                            income = incomeInt,
-                            debts = debtInt,
-                            deposit = depositInt,
-                            propertyValue = propValInt,
-                            termYears = termInt
+                        val res = RetrofitClient.api.affordability(
+                            AffordabilityIn(incomeInt, debtInt, depositInt, propValInt, termInt)
                         )
-                        val res = RetrofitClient.api.affordability(affordInput)
-
-                        if (res.decision.equals("PASS", ignoreCase = true)) {
-                            responseText = "Pass"
-                        } else {
-                            // If FAIL or CONDITIONAL, show the reasons
-                            responseText = "Decision: ${res.decision}\n\n" + res.reasons.joinToString("\n")
-                        }
-
+                        responseText = if (res.decision.equals("PASS", ignoreCase = true)) "Pass"
+                        else "Decision: ${res.decision}\n\n" + res.reasons.joinToString("\n")
                     } catch (e: Exception) {
                         errorMsg = "API error: ${e.message}"
                     } finally {
@@ -846,10 +781,10 @@ fun Affordability(
                 }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+            colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary),
             enabled = !isChecking
         ) {
-            Text(if (isChecking) "Checking..." else "Check Affordability", color = textColor)
+            Text(if (isChecking) "Checking..." else "Check Affordability")
         }
 
         Spacer(Modifier.height(8.dp))
@@ -882,16 +817,9 @@ fun Affordability(
                 scope.launch {
                     isSubmitting = true
                     try {
-                        // the property value doubles as the asking price so the user only types it once
                         val property = PropertyPayload(
-                            county = county,
-                            sizeSqm = sizeVal!!,
-                            bedrooms = bedVal!!,
-                            type = propertyType,
-                            berRating = ber,
-                            askingPrice = propValInt!!
+                            county, sizeVal!!, bedVal!!, propertyType, ber, propValInt!!
                         )
-
                         val form = ApplicationForm(
                             loanType = "Mortgage",
                             income = incomeInt!!,
@@ -904,10 +832,8 @@ fun Affordability(
                             isFirstTime = isFirstTimeBuyer,
                             property = property
                         )
-
                         val token = FirebaseAuth.getInstance().currentUser!!.getIdToken(false).await().token
                         val res = RetrofitClient.api.createApplication("Bearer $token", form)
-
                         if (res.isSuccessful) {
                             Toast.makeText(context, "Application submitted", Toast.LENGTH_LONG).show()
                         } else {
@@ -921,10 +847,10 @@ fun Affordability(
                 }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+            colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary),
             enabled = !isSubmitting
         ) {
-            Text(if (isSubmitting) "Submitting..." else "Submit Full Application", color = textColor)
+            Text(if (isSubmitting) "Submitting..." else "Submit Full Application")
         }
     }
 }
@@ -934,15 +860,21 @@ fun Affordability(
 // =============================================================================
 private val BER_VALUES = listOf("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "E1", "E2", "F", "G")
 private val PROPERTY_TYPES = listOf("Semi-D", "Detached", "Terraced", "Apartment", "Bungalow", "Duplex")
-private val COUNTIES = listOf("Dublin", "Cork", "Galway", "Limerick", "Waterford", "Kildare", "Meath", "Wicklow")
+private val COUNTIES = listOf(
+    "Carlow", "Cavan", "Clare", "Cork", "Donegal", "Dublin", "Galway",
+    "Kerry", "Kildare", "Kilkenny", "Laois", "Leitrim", "Limerick",
+    "Longford", "Louth", "Mayo", "Meath", "Monaghan", "Offaly",
+    "Roscommon", "Sligo", "Tipperary", "Waterford", "Westmeath",
+    "Wexford", "Wicklow"
+)
 
 @Composable
-fun FairPriceCheckerScreen(
-    navController: NavController,
-    textColor: Color,
-    primaryColor: Color,
-    cardColor: Color
-) {
+fun FairPriceCheckerScreen(navController: NavController) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val card = MaterialTheme.colorScheme.surface
+
     var county by remember { mutableStateOf(COUNTIES.first()) }
     var sizeSqm by remember { mutableStateOf("") }
     var bedrooms by remember { mutableStateOf("") }
@@ -957,24 +889,14 @@ fun FairPriceCheckerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
-    ) {
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(16.dp))
-        Text("Fair Price Checker", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Text("Fair Price Checker", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = text)
         Spacer(Modifier.height(16.dp))
 
-        // 1. COUNTY DROPDOWN
-        CustomDropdown(
-            label = "County",
-            selectedOption = county,
-            options = COUNTIES,
-            onOptionSelected = { county = it },
-            textColor = textColor
-        )
+        CustomDropdown("County", county, COUNTIES, { county = it })
         Spacer(Modifier.height(8.dp))
 
-        // 2. FLOOR AREA (Number Keyboard)
         OutlinedTextField(
             value = sizeSqm, onValueChange = { sizeSqm = it },
             label = { Text("Floor area (m²)") },
@@ -983,7 +905,6 @@ fun FairPriceCheckerScreen(
         )
         Spacer(Modifier.height(8.dp))
 
-        // 3. BEDROOMS (Number Keyboard)
         OutlinedTextField(
             value = bedrooms, onValueChange = { bedrooms = it },
             label = { Text("Bedrooms") },
@@ -992,27 +913,12 @@ fun FairPriceCheckerScreen(
         )
         Spacer(Modifier.height(8.dp))
 
-        // 4. PROPERTY TYPE DROPDOWN
-        CustomDropdown(
-            label = "Property Type",
-            selectedOption = propertyType,
-            options = PROPERTY_TYPES,
-            onOptionSelected = { propertyType = it },
-            textColor = textColor
-        )
+        CustomDropdown("Property Type", propertyType, PROPERTY_TYPES, { propertyType = it })
         Spacer(Modifier.height(8.dp))
 
-        // 5. BER RATING DROPDOWN
-        CustomDropdown(
-            label = "BER Rating",
-            selectedOption = ber,
-            options = BER_VALUES,
-            onOptionSelected = { ber = it },
-            textColor = textColor
-        )
+        CustomDropdown("BER Rating", ber, BER_VALUES, { ber = it })
         Spacer(Modifier.height(8.dp))
 
-        // 6. ASKING PRICE (Number Keyboard)
         OutlinedTextField(
             value = askingPrice, onValueChange = { askingPrice = it },
             label = { Text("Asking price (€)") },
@@ -1042,15 +948,9 @@ fun FairPriceCheckerScreen(
                     isLoading = true
                     estimate = null
                     try {
-                        val spec = PropertySpec(
-                            county = county,
-                            sizeSqm = sizeVal!!,
-                            bedrooms = bedVal!!,
-                            type = propertyType,
-                            berRating = ber,
-                            askingPrice = askVal!!
+                        val response = RetrofitClient.api.valuation(
+                            PropertySpec(county, sizeVal!!, bedVal!!, propertyType, ber, askVal!!)
                         )
-                        val response = RetrofitClient.api.valuation(spec)
                         estimate = response.estimatedPrice
                     } catch (e: Exception) {
                         errorMsg = "Valuation failed: ${e.message}"
@@ -1061,9 +961,9 @@ fun FairPriceCheckerScreen(
             },
             enabled = !isLoading,
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
+            colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary)
         ) {
-            Text(if (isLoading) "Checking..." else "Check Price", color = textColor)
+            Text(if (isLoading) "Checking..." else "Check Price")
         }
 
         Spacer(Modifier.height(24.dp))
@@ -1073,28 +973,25 @@ fun FairPriceCheckerScreen(
             val diffPct = if (est > 0) ((asking - est) / est) * 100.0 else 0.0
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = cardColor),
+                colors = CardDefaults.cardColors(containerColor = card),
                 elevation = CardDefaults.cardElevation(4.dp)
             ) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Estimated Value", color = textColor)
-                    Text(
-                        "€%,.0f".format(est),
-                        fontSize = 32.sp, fontWeight = FontWeight.Bold, color = primaryColor
-                    )
+                    Text("Estimated Value", color = text)
+                    Text("€%,.0f".format(est), fontSize = 32.sp, fontWeight = FontWeight.Bold, color = primary)
                     Spacer(Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Asking price", color = textColor)
-                        Text("€%,.0f".format(asking), color = textColor)
+                        Text("Asking price", color = text)
+                        Text("€%,.0f".format(asking), color = text)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Difference", color = textColor)
+                        Text("Difference", color = text)
                         val sign = if (diffPct >= 0) "+" else ""
                         Text(
                             "$sign%.1f%% vs estimate".format(diffPct),
-                            color = if (diffPct > 10) Color.Red else primaryColor,
+                            color = if (diffPct > 10) Color.Red else primary,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -1108,38 +1005,31 @@ fun FairPriceCheckerScreen(
 //  Payments
 // =============================================================================
 @Composable
-fun PaymentsScreen(
-    navController: NavController,
-    textColor: Color,
-    primaryColor: Color,
-    cardColor: Color
-) {
+fun PaymentsScreen(navController: NavController) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val card = MaterialTheme.colorScheme.surface
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var pendingPayments by remember { mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var payingAppId by remember { mutableStateOf<String?>(null) }  // which card is waiting on stripe
+    var payingAppId by remember { mutableStateOf<String?>(null) }
 
     val uid = FirebaseAuth.getInstance().currentUser?.uid
 
-    // stripe has to set up the payment sheet when the screen is first built
-    // making it inside onClick is what caused the LifecycleOwner error
-    // one sheet for the whole screen, every card's button reuses it
     val paymentSheet = PaymentSheet.Builder { result ->
         payingAppId = null
         when (result) {
-            is PaymentSheetResult.Completed -> {
-                // the card disappears once the stripe webhook marks the payment succeeded
+            is PaymentSheetResult.Completed ->
                 Toast.makeText(context, "Payment successful", Toast.LENGTH_SHORT).show()
-            }
-            is PaymentSheetResult.Canceled -> {
+            is PaymentSheetResult.Canceled ->
                 Toast.makeText(context, "Payment cancelled", Toast.LENGTH_SHORT).show()
-            }
-            is PaymentSheetResult.Failed -> {
+            is PaymentSheetResult.Failed ->
                 Toast.makeText(context, "Payment failed: ${result.error.message}", Toast.LENGTH_LONG).show()
-            }
         }
     }.build()
 
@@ -1165,11 +1055,9 @@ fun PaymentsScreen(
         onDispose { registration.remove() }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
-    ) {
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(16.dp))
-        Text("Pending Fees", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Text("Pending Fees", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = text)
         Spacer(Modifier.height(24.dp))
 
         errorMsg?.let {
@@ -1178,9 +1066,9 @@ fun PaymentsScreen(
         }
 
         if (isLoading) {
-            Text("Loading payments...", color = textColor)
+            Text("Loading payments...", color = text)
         } else if (pendingPayments.isEmpty()) {
-            Text("No pending payments! You're all caught up.", color = textColor)
+            Text("No pending payments! You're all caught up.", color = text)
         } else {
             pendingPayments.forEach { doc ->
                 val appId = doc.getString("applicationId") ?: "—"
@@ -1189,18 +1077,18 @@ fun PaymentsScreen(
 
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                    colors = CardDefaults.cardColors(containerColor = cardColor),
+                    colors = CardDefaults.cardColors(containerColor = card),
                     elevation = CardDefaults.cardElevation(4.dp)
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Application", color = textColor)
-                            Text("#$appId", color = textColor)
+                            Text("Application", color = text)
+                            Text("#$appId", color = text)
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(purpose.replace("_", " "), color = textColor)
-                            Text("€%.2f".format(amount / 100.0), fontWeight = FontWeight.Bold, color = primaryColor)
+                            Text(purpose.replace("_", " "), color = text)
+                            Text("€%.2f".format(amount / 100.0), fontWeight = FontWeight.Bold, color = primary)
                         }
 
                         Spacer(Modifier.height(16.dp))
@@ -1212,14 +1100,10 @@ fun PaymentsScreen(
                                     try {
                                         val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
                                             ?: return@launch
-
-                                        // 1. the backend makes the stripe payment intent
                                         val response = RetrofitClient.api.createPaymentIntent(
                                             "Bearer $token",
                                             CreatePaymentIntentRequest(appId, purpose)
                                         )
-
-                                        // 2. show the sheet that was made when the screen was built
                                         paymentSheet.presentWithPaymentIntent(
                                             paymentIntentClientSecret = response.clientSecret,
                                             configuration = PaymentSheet.Configuration("AL Agentic Lender")
@@ -1230,9 +1114,9 @@ fun PaymentsScreen(
                                     }
                                 }
                             },
-                            enabled = payingAppId == null,  // stops a double tap making two intents
+                            enabled = payingAppId == null,
                             modifier = Modifier.fillMaxWidth().height(40.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
+                            colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary)
                         ) {
                             Text(
                                 if (payingAppId == appId) "Opening payment..."
@@ -1254,12 +1138,12 @@ private val STATUS_STEPS = listOf(
 )
 
 @Composable
-fun LoanStatusScreen(
-    navController: NavController,
-    textColor: Color,
-    primaryColor: Color,
-    cardColor: Color
-) {
+fun LoanStatusScreen(navController: NavController) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val card = MaterialTheme.colorScheme.surface
+
     var loan by remember { mutableStateOf<LoanStatusView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -1312,43 +1196,41 @@ fun LoanStatusScreen(
         onDispose { registration.remove() }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())
-    ) {
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(16.dp))
-        Text("My Loan", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Text("My Loan", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = text)
         Text("Application #${applicationId ?: "—"}", fontSize = 12.sp, color = Color.Gray)
 
         Spacer(Modifier.height(16.dp))
 
         when {
             loading && loan == null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = primaryColor)
+                CircularProgressIndicator(color = primary)
             }
 
             error == "No application" -> {
-                Text("You don't have an application yet.", color = textColor)
+                Text("You don't have an application yet.", color = text)
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = { navController.navigate(Screen.Affordability.route) },
-                    colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
+                    colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary)
                 ) { Text("Start Application") }
             }
 
             error == "No connection" && loan == null -> {
-                Text("No connection. Retrying when online…", color = textColor)
+                Text("No connection. Retrying when online…", color = text)
             }
 
             loan != null -> {
                 val l = loan!!
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatTile("LTV", "${l.ltv.toInt()}%", primaryColor, cardColor, textColor, Modifier.weight(1f))
-                    StatTile("DTI", "${l.dti}%", primaryColor, cardColor, textColor, Modifier.weight(1f))
+                    StatTile("LTV", "${l.ltv.toInt()}%", Modifier.weight(1f))
+                    StatTile("DTI", "${l.dti}%", Modifier.weight(1f))
                 }
 
                 Spacer(Modifier.height(48.dp))
-                Text("Status", fontWeight = FontWeight.Bold, color = textColor)
+                Text("Status", fontWeight = FontWeight.Bold, color = text)
                 Spacer(Modifier.height(8.dp))
 
                 val currentIdx = if (l.status == "Declined") 1
@@ -1361,14 +1243,10 @@ fun LoanStatusScreen(
                             modifier = Modifier
                                 .size(16.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(if (done) primaryColor else textColor.copy(alpha = 0.2f))
+                                .background(if (done) primary else text.copy(alpha = 0.2f))
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text(
-                            step,
-                            color = textColor,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                        )
+                        Text(step, color = text, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal)
                     }
                     if (idx < STATUS_STEPS.lastIndex) {
                         Box(
@@ -1376,29 +1254,31 @@ fun LoanStatusScreen(
                                 .padding(start = 7.dp)
                                 .width(2.dp)
                                 .height(20.dp)
-                                .background(
-                                    if (idx < currentIdx) primaryColor
-                                    else textColor.copy(alpha = 0.2f)
-                                )
+                                .background(if (idx < currentIdx) primary else text.copy(alpha = 0.2f))
                         )
                     }
                 }
 
-                if (l.status == "Declined" && !l.declineReason.isNullOrBlank()) {
+                if (!l.declineReason.isNullOrBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    Text("Reason: ${l.declineReason}", color = Color.Red)
+                    val isDecline = l.status == "Declined"
+                    Text(
+                        text = if (isDecline) "Decline reason: ${l.declineReason}"
+                        else "Underwriter reasoning: ${l.declineReason}",
+                        color = if (isDecline) Color.Red else text
+                    )
                 }
 
                 Spacer(Modifier.height(24.dp))
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = cardColor)
+                    colors = CardDefaults.cardColors(containerColor = card)
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Transaction reference", fontSize = 12.sp, color = Color.Gray)
                         if ((l.status == "Funded" || l.status == "Closed") && !l.transactionRef.isNullOrBlank()) {
-                            Text(l.transactionRef, color = primaryColor, fontWeight = FontWeight.Bold)
+                            Text(l.transactionRef, color = primary, fontWeight = FontWeight.Bold)
                         } else {
                             Text("Shown once funded", color = Color.Gray)
                         }
@@ -1410,17 +1290,13 @@ fun LoanStatusScreen(
 }
 
 @Composable
-private fun StatTile(
-    label: String,
-    value: String,
-    primaryColor: Color,
-    cardColor: Color,
-    textColor: Color,
-    modifier: Modifier = Modifier
-) {
+private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val card = MaterialTheme.colorScheme.surface
+
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = cardColor),
+        colors = CardDefaults.cardColors(containerColor = card),
         elevation = CardDefaults.cardElevation(2.dp)
     ) {
         Column(
@@ -1428,40 +1304,508 @@ private fun StatTile(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(label, fontSize = 12.sp, color = Color.Gray)
-            Text(value, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = primaryColor)
+            Text(value, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = primary)
         }
     }
 }
 
 // =============================================================================
-//  Placeholder
+//  Messages
 // =============================================================================
 @Composable
-fun PlaceholderScreen(
-    navController: NavController,
-    title: String,
-    textColor: Color,
-    primaryColor: Color
-) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(title, fontSize = 22.sp, color = textColor)
-        Spacer(Modifier.height(16.dp))
+fun MessagesScreen(navController: NavController) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val card = MaterialTheme.colorScheme.surface
+
+    val uid = FirebaseAuth.getInstance().currentUser?.uid
+    val db = FirebaseFirestore.getInstance()
+    val scope = rememberCoroutineScope()
+
+    var applicationId by remember { mutableStateOf<String?>(null) }
+    var conversationId by remember { mutableStateOf<String?>(null) }
+    var brokerId by remember { mutableStateOf<String?>(null) }
+    var brokerName by remember { mutableStateOf("Broker") }
+    var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var draft by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var sending by remember { mutableStateOf(false) }
+
+    DisposableEffect(uid) {
+        if (uid == null) {
+            loading = false
+            error = "Not logged in"
+            return@DisposableEffect onDispose { }
+        }
+
+        val appReg = db.collection("applications")
+            .whereEqualTo("borrowerId", uid)
+            .addSnapshotListener { snap, e ->
+                if (e != null) {
+                    loading = false
+                    error = "App load error: ${e.message}"
+                    return@addSnapshotListener
+                }
+
+                val appDoc = snap?.documents?.maxByOrNull {
+                    it.getTimestamp("createdAt")?.seconds ?: 0L
+                }
+
+                if (appDoc == null) {
+                    loading = false
+                    applicationId = null
+                    conversationId = null
+                    brokerId = null
+                    messages = emptyList()
+                    return@addSnapshotListener
+                }
+
+                applicationId = appDoc.id
+                val bId = appDoc.getString("assignedBrokerId")
+                    ?: appDoc.getString("brokerId")
+                    ?: appDoc.getString("assignedBroker")
+                brokerId = bId
+
+                if (bId != null) {
+                    db.collection("users").document(bId).get()
+                        .addOnSuccessListener { u -> brokerName = u.getString("name") ?: "Broker" }
+                        .addOnFailureListener { brokerName = "Broker" }
+                }
+
+                db.collection("conversations")
+                    .whereArrayContains("participants", uid)
+                    .get()
+                    .addOnSuccessListener { convSnap ->
+                        val convDoc = convSnap.documents.firstOrNull {
+                            it.getString("applicationID") == appDoc.id
+                        } ?: convSnap.documents.firstOrNull()
+
+                        if (convDoc != null) {
+                            val cid = convDoc.id
+                            val existing = (convDoc.get("participants") as? List<*>)
+                                ?.mapNotNull { it as? String } ?: emptyList()
+                            val updates = mutableMapOf<String, Any>()
+                            if (!existing.contains(uid) || (bId != null && !existing.contains(bId))) {
+                                val toAdd = mutableListOf(uid)
+                                if (bId != null) toAdd.add(bId)
+                                updates["participants"] = FieldValue.arrayUnion(*toAdd.toTypedArray())
+                            }
+                            if ((convDoc.getString("applicationID") ?: "").isBlank()) {
+                                updates["applicationID"] = appDoc.id
+                            }
+                            if (updates.isNotEmpty()) {
+                                db.collection("conversations").document(cid).update(updates)
+                                    .addOnCompleteListener { loading = false; conversationId = cid }
+                            } else {
+                                loading = false
+                                conversationId = cid
+                            }
+                        } else {
+                            loading = false
+                            conversationId = null
+                        }
+                    }
+                    .addOnFailureListener { e ->
+                        loading = false
+                        error = "Conv load error: ${e.message}"
+                    }
+            }
+
+        onDispose { appReg.remove() }
+    }
+
+    DisposableEffect(conversationId) {
+        val cid = conversationId
+        if (cid == null) {
+            messages = emptyList()
+            return@DisposableEffect onDispose { }
+        }
+
+        val reg = db.collection("conversations").document(cid)
+            .collection("messages")
+            .orderBy("sentAt")
+            .addSnapshotListener { snap, e ->
+                if (e != null) {
+                    error = "Msg load error: ${e.message}"
+                    return@addSnapshotListener
+                }
+                messages = snap?.documents.orEmpty().map { d ->
+                    val ts = d.getTimestamp("sentAt")?.seconds?.times(1000)
+                        ?: d.getLong("sentAt")
+                        ?: 0L
+                    ChatMessage(
+                        id = d.id,
+                        senderId = d.getString("senderID") ?: "",
+                        senderRole = d.getString("senderRole") ?: "",
+                        text = d.getString("text") ?: "",
+                        timestamp = ts
+                    )
+                }
+            }
+        onDispose { reg.remove() }
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        if (!loading && applicationId == null) {
+            Text("You don't have an application yet.", color = text)
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { navController.navigate(Screen.Affordability.route) },
+                colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary)
+            ) { Text("Go to Application Form") }
+            return@Column
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = card),
+            elevation = CardDefaults.cardElevation(2.dp)
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Broker: $brokerName", fontWeight = FontWeight.Bold, color = text)
+                Text("Application #${applicationId ?: "—"}", fontSize = 12.sp, color = Color.Gray)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (loading) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = primary)
+                }
+            } else if (messages.isEmpty()) {
+                Text(
+                    "No messages yet. Send a message to start the conversation.",
+                    color = Color.Gray,
+                    fontSize = 13.sp
+                )
+            } else {
+                messages.forEach { m ->
+                    val mine = m.senderId == uid
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+                    ) {
+                        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (mine) Color(0xFFD6E4FF) else Color(0xFFEEEEEE))
+                                    .padding(10.dp)
+                            ) {
+                                Text(m.text, color = Color.Black)
+                            }
+                            val timeText = remember(m.timestamp) {
+                                if (m.timestamp <= 0L) return@remember ""
+                                val now = System.currentTimeMillis()
+                                val fmt = if (Math.abs(now - m.timestamp) < 24 * 60 * 60 * 1000L) {
+                                    "HH:mm"
+                                } else {
+                                    "dd MMM HH:mm"
+                                }
+                                java.text.SimpleDateFormat(fmt, java.util.Locale.getDefault())
+                                    .format(java.util.Date(m.timestamp))
+                            }
+
+                            if (timeText.isNotEmpty()) {
+                                Text(
+                                    text = timeText,
+                                    fontSize = 10.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        error?.let {
+            Text(it, color = Color.Red, fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it.take(1000) },
+                placeholder = { Text("Type a message...") },
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    val textMsg = draft.trim()
+                    val appId = applicationId
+                    if (appId == null) { error = "You need an application before messaging"; return@Button }
+                    if (textMsg.isEmpty()) { error = "Message cannot be empty"; return@Button }
+                    if (textMsg.length > 1000) { error = "Max 1000 characters"; return@Button }
+                    if (sending) return@Button
+                    sending = true
+                    error = null
+
+                    scope.launch {
+                        try {
+                            val now = com.google.firebase.Timestamp.now()
+                            var cid = conversationId
+
+                            if (cid == null) {
+                                val ref = db.collection("conversations").document()
+                                val parts = listOfNotNull(uid, brokerId)
+                                ref.set(mapOf(
+                                    "applicationID" to appId,
+                                    "conversationID" to "conversation_${ref.id.take(6)}",
+                                    "participants" to parts,
+                                    "lastMessage" to textMsg,
+                                    "lastMessageAt" to now,
+                                    "createdAt" to now
+                                )).await()
+                                cid = ref.id
+                                conversationId = cid
+                            }
+
+                            val msgRef = db.collection("conversations").document(cid)
+                                .collection("messages").document()
+
+                            val batch = db.batch()
+                            batch.set(msgRef, mapOf(
+                                "senderID" to uid,
+                                "text" to textMsg,
+                                "sentAt" to now,
+                                "read" to false
+                            ))
+                            batch.set(
+                                db.collection("conversations").document(cid),
+                                mapOf("lastMessage" to textMsg, "lastMessageAt" to now),
+                                SetOptions.merge()
+                            )
+                            batch.commit().await()
+                            draft = ""
+                        } catch (e: Exception) {
+                            error = "Send error: ${e.message}"
+                        } finally {
+                            sending = false
+                        }
+                    }
+                },
+                enabled = applicationId != null && !sending,
+                colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary)
+            ) {
+                Text(if (sending) "Sending..." else "Send")
+            }
+        }
+        Text("${draft.length} / 1000", fontSize = 11.sp, color = Color.Gray)
     }
 }
 
-// Drop down
+// =============================================================================
+//  Support & Reviews
+// =============================================================================
+@Composable
+fun SupportReviewsScreen(navController: NavController) {
+    val text = MaterialTheme.colorScheme.onBackground
+    val card = MaterialTheme.colorScheme.surface
+    var tab by remember { mutableStateOf(0) }
+    val uid = FirebaseAuth.getInstance().currentUser?.uid
+
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+        TabRow(selectedTabIndex = tab, containerColor = card) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Support", color = text) })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Rate Us", color = text) })
+        }
+        Spacer(Modifier.height(16.dp))
+
+        if (tab == 0) SupportTab(uid) else ReviewTab(uid)
+    }
+}
+
+@Composable
+private fun SupportTab(uid: String?) {
+    val db = FirebaseFirestore.getInstance()
+    val context = LocalContext.current
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val card = MaterialTheme.colorScheme.surface
+
+    val scope = rememberCoroutineScope()
+    val categories = listOf("Account", "Application", "Payments")
+    var category by remember { mutableStateOf(categories.first()) }
+    var subject by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+    var lastTicketRef by remember { mutableStateOf<String?>(null) }
+    var lastReply by remember { mutableStateOf<String?>(null) }
+
+    fun autoReply(cat: String): String = when (cat) {
+        "Payments" -> "Declined payments are not charged. If money has left your account it will be returned in 3-5 days."
+        "Application" -> "Your application is being reviewed. You'll be notified of any updates."
+        else -> "Thanks, we've received your account query and will reply within 1 business day."
+    }
+
+    CustomDropdown("Category", category, categories, { category = it })
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = subject, onValueChange = { subject = it },
+        label = { Text("Subject") }, modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = description, onValueChange = { description = it },
+        label = { Text("Description") }, modifier = Modifier.fillMaxWidth().height(120.dp)
+    )
+    Spacer(Modifier.height(8.dp))
+    error?.let { Text(it, color = Color.Red, fontSize = 13.sp); Spacer(Modifier.height(8.dp)) }
+
+    Button(
+        onClick = {
+            if (subject.isBlank() || description.isBlank()) { error = "Please fill all fields"; return@Button }
+            if (submitting) return@Button
+            if (uid == null) { error = "Not logged in"; return@Button }
+            submitting = true; error = null
+            scope.launch {
+                try {
+                    val ref = db.collection("supportTickets").document()
+                    val reply = autoReply(category)
+                    ref.set(mapOf(
+                        "userId" to uid,
+                        "category" to category,
+                        "subject" to subject,
+                        "description" to description,
+                        "status" to "Open",
+                        "reply" to reply,
+                        "createdAt" to System.currentTimeMillis()
+                    )).await()
+                    lastTicketRef = ref.id.take(8).uppercase()
+                    lastReply = reply
+                    subject = ""; description = ""
+                    Toast.makeText(context, "Ticket submitted", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    error = "Ticket error: ${e.message}"
+                } finally { submitting = false }
+            }
+        },
+        enabled = !submitting,
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary)
+    ) { Text("Submit Ticket") }
+
+    lastTicketRef?.let { ref ->
+        Spacer(Modifier.height(16.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = card)
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Ticket #$ref · Open", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text(lastReply ?: "", fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewTab(uid: String?) {
+    val db = FirebaseFirestore.getInstance()
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+
+    val scope = rememberCoroutineScope()
+    var rating by remember { mutableStateOf(0) }
+    var review by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+    var thankYou by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uid) {
+        if (uid == null) return@LaunchedEffect
+        db.collection("reviews").document(uid).get()
+            .addOnSuccessListener { doc ->
+                if (doc.exists()) {
+                    rating = doc.getLong("rating")?.toInt() ?: 0
+                    review = doc.getString("review") ?: ""
+                }
+            }
+    }
+
+    Text("How was your experience?")
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (1..5).forEach { star ->
+            IconButton(onClick = { rating = star }) {
+                Icon(
+                    imageVector = if (star <= rating) Icons.Default.Star else Icons.Default.StarBorder,
+                    contentDescription = "$star stars",
+                    tint = if (star <= rating) Color(0xFFFFC107) else Color.Gray,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+    }
+    Text("$rating / 5", color = Color.Gray, fontSize = 12.sp)
+    Spacer(Modifier.height(12.dp))
+
+    OutlinedTextField(
+        value = review,
+        onValueChange = { review = it.take(500) },
+        label = { Text("Review") },
+        modifier = Modifier.fillMaxWidth().height(120.dp)
+    )
+    Text("${review.length} / 500", fontSize = 11.sp, color = Color.Gray)
+    Spacer(Modifier.height(12.dp))
+
+    error?.let { Text(it, color = Color.Red, fontSize = 13.sp); Spacer(Modifier.height(8.dp)) }
+    if (thankYou) {
+        Text("Thanks for your review!", color = primary, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+    }
+
+    Button(
+        onClick = {
+            if (rating == 0) { error = "Please choose a star rating"; return@Button }
+            if (uid == null) { error = "Not logged in"; return@Button }
+            if (submitting) return@Button
+            submitting = true; error = null
+            scope.launch {
+                try {
+                    db.collection("reviews").document(uid).set(mapOf(
+                        "userId" to uid,
+                        "rating" to rating,
+                        "review" to review,
+                        "updatedAt" to System.currentTimeMillis()
+                    )).await()
+                    thankYou = true
+                } catch (e: Exception) {
+                    error = "Review error: ${e.message}"
+                } finally { submitting = false }
+            }
+        },
+        enabled = !submitting,
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary)
+    ) { Text("Submit Review") }
+
+    Spacer(Modifier.height(8.dp))
+    Text("You can edit your review at any time", fontSize = 12.sp, color = Color.Gray)
+}
+
+// =============================================================================
+//  Dropdown
+// =============================================================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomDropdown(
     label: String,
     selectedOption: String,
     options: List<String>,
-    onOptionSelected: (String) -> Unit,
-    textColor: Color
+    onOptionSelected: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -1493,4 +1837,71 @@ fun CustomDropdown(
             }
         }
     }
+}
+
+// =============================================================================
+//  BankLogic — unit-testable
+// =============================================================================
+object BankLogic {
+
+    /**
+     * Returns null if valid, otherwise the error message shown to the user.
+     * Mirrors the validation in Affordability / FairPriceCheckerScreen.
+     */
+    fun validateProperty(
+        sizeSqm: Int?,
+        bedrooms: Int?,
+        askingPrice: Int?
+    ): String? = when {
+        sizeSqm == null || sizeSqm <= 0 -> "Floor area must be a positive number"
+        bedrooms == null || bedrooms < 0 -> "Bedrooms must be 0 or more"
+        askingPrice == null || askingPrice <= 0 -> "Asking price must be a positive number"
+        else -> null
+    }
+
+    /**
+     * Fallback DTI calculation used in LoanStatusScreen when the doc has no "dti" field.
+     */
+    fun computeDtiFallback(income: Double, debts: Double): Double =
+        if (income > 0) Math.round(debts * 12 / income * 1000) / 10.0 else 0.0
+
+    /**
+     * Status mapping used in LoanStatusScreen.
+     */
+    fun mapStatus(decision: String?, status: String?): String =
+        if (decision.equals("Decline", true)) "Declined" else status ?: "Applied"
+
+    /**
+     * Index into STATUS_STEPS for the progress timeline.
+     * Declined shows as step 1; unknown statuses fall back to 0.
+     */
+    fun statusIndex(status: String, steps: List<String>): Int =
+        if (status == "Declined") 1
+        else steps.indexOf(status).let { if (it == -1) 0 else it }
+
+    /**
+     * Message timestamp formatting used in MessagesScreen:
+     * - <= 0 -> empty
+     * - within 24h -> HH:mm
+     * - older -> dd MMM HH:mm
+     */
+    fun formatMessageTime(timestamp: Long, now: Long = System.currentTimeMillis()): String {
+        if (timestamp <= 0L) return ""
+        val fmt = if (Math.abs(now - timestamp) < 24 * 60 * 60 * 1000L) "HH:mm" else "dd MMM HH:mm"
+        return java.text.SimpleDateFormat(fmt, java.util.Locale.getDefault())
+            .format(java.util.Date(timestamp))
+    }
+
+    /**
+     * Check whether a broker is considered assigned to an application doc.
+     */
+    fun resolveBrokerId(assignedBrokerId: String?, brokerId: String?, assignedBroker: String?): String? =
+        assignedBrokerId ?: brokerId ?: assignedBroker
+
+    /**
+     * Sanity check for the static dropdown lists.
+     */
+    fun counties(): List<String> = COUNTIES
+    fun propertyTypes(): List<String> = PROPERTY_TYPES
+    fun berValues(): List<String> = BER_VALUES
 }
