@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { db } from "../firebase";
-import { collection, getDocs, doc, getDoc } from "firebase/firestore";
+import { collection, onSnapshot, doc, getDoc } from "firebase/firestore";
 
 function Blockchain() {
 	const [selectedLoan, setSelectedLoan] = useState(null);
@@ -13,52 +13,70 @@ function Blockchain() {
 	const auditRecords = loans.filter((loan) => {return loan.auditHash !== "";}).length;
 	
 	useEffect(() => {
-		async function loadBlockchainRecords() {
-			try {
-				const snapshot = await getDocs(collection(db, "applications"));
+		const unsubscribe = onSnapshot(
+			collection(db, "applications"),
+			async (snapshot) => {
+				try {
+					const blockchainLoans = await Promise.all(
+						snapshot.docs.map(async (document) => {
+							const data = document.data();
 
-				const blockchainLoans = await Promise.all(
-					snapshot.docs.map(async (document) => {
-					const data = document.data();
-					
-					let borrowerName = "Unknown Borrower";
-					if (data.borrowerId) {
-						const borrowerDocument = await getDoc(
-							doc(db, "users", data.borrowerId)
-						);
+							let borrowerName = "Unknown Borrower";
 
-						if (borrowerDocument.exists()) {
-							borrowerName = borrowerDocument.data().name || "Unknown Borrower";
-						}
-					}
+							if (data.borrowerId) {
+								const borrowerDocument = await getDoc(
+									doc(db, "users", data.borrowerId)
+								);
 
-					return {
-						loan: document.id,
-						borrowerName: borrowerName,
-						borrowerId: data.borrowerId || "",
-						aprBps: data.aprBps,
-						termYears: data.termYears,
-						amount: data.property && data.property.askingPrice
-							? data.property.askingPrice: 0,
-						status: data.status || "Unknown",
-						tokenId: data.tokenId,
-						txHash: data.txHash || "",
-						auditHash: data.auditHash || "",
-						auditTxHash: data.auditTxHash || "",
-						auditRecord: data.auditRecord || ""
-					};
-				})
-				);
+								if (borrowerDocument.exists()) {
+									borrowerName =
+										borrowerDocument.data().name ||
+										"Unknown Borrower";
+								}
+							}
 
-				setLoans(blockchainLoans);
-			} catch (error) {
-				console.error("Error loading blockchain records:", error);
-			} finally {
+							return {
+								loan: document.id,
+								borrowerName: borrowerName,
+								borrowerId: data.borrowerId || "",
+								aprBps: data.aprBps,
+								termYears: data.termYears,
+								amount: data.property && data.property.askingPrice
+									? data.property.askingPrice
+									: 0,
+								status: data.status || "Unknown",
+								tokenId: data.tokenId,
+								txHash: data.txHash || "",
+								auditHash: data.auditHash || "",
+								auditTxHash: data.auditTxHash || "",
+								auditRecord: data.auditRecord || "",
+								updatedAt: data.updatedAt
+									? data.updatedAt.toMillis()
+									: 0
+							};
+						})
+					);
+
+					blockchainLoans.sort((a, b) => {
+						return b.updatedAt - a.updatedAt;
+					});
+
+					setLoans(blockchainLoans);
+					setLoading(false);
+
+				} catch (error) {
+					console.error("Error loading blockchain records:", error);
+					setLoading(false);
+				}
+			},
+			(error) => {
+				console.error("Firestore listener error:", error);
 				setLoading(false);
 			}
-		}
+		);
 
-		loadBlockchainRecords();
+		return () => unsubscribe();
+
 	}, []);
 
 	function handleCopyAuditHash() {
