@@ -166,6 +166,48 @@ function Applications() {
     }
   }
 
+  async function downloadAuditPack(format) {
+    const user = auth.currentUser;
+
+    if (!user) {
+      setApprovalMessage("Please sign in again.");
+      return;
+    }
+
+    try {
+      const token = await user.getIdToken();
+
+      const response = await fetch(
+        API_BASE_URL +
+          "/applications/" +
+          selectedApplication.id +
+          "/audit-pack?format=" +
+          format,
+        {
+          headers: {
+            Authorization: "Bearer " + token,
+          },
+        },
+      );
+
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.detail || "Could not download audit pack.");
+      }
+
+      // save the file the API sent back
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "audit-pack-" + selectedApplication.id + "." + format;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error("Audit pack error:", error);
+      setApprovalMessage(error.message);
+    }
+  }
+
   function handleSearch(event) {
     event.preventDefault();
 
@@ -720,6 +762,32 @@ function Applications() {
                 >
                   {declining ? "Declining..." : "Decline"}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={handleDecline}
+                  disabled={declining || approving}
+                >
+                  {declining ? "Declining..." : "Decline"}
+                </button>
+
+                {selectedApplication.status === "Underwriter Approved" && (
+                  <div className="audit-pack-buttons">
+                    <h4>Audit Pack</h4>
+                    <button
+                      type="button"
+                      onClick={() => downloadAuditPack("pdf")}
+                    >
+                      Download PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadAuditPack("csv")}
+                    >
+                      Download CSV
+                    </button>
+                  </div>
+                )}
 
                 <p>{approvalMessage}</p>
               </section>
