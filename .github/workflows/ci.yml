@@ -73,12 +73,26 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Unit tests
+      # the real firebase config is gitignored and the unit tests dont use firebase
+      # so ci makes a fake one just so the google services plugin lets the build run
+      - name: Add fake firebase config
         if: hashFiles('mobile/Bank/gradlew') != ''
         working-directory: mobile/Bank
         run: |
-          chmod +x gradlew
-          ./gradlew testDebugUnitTest
+          cat > app/google-services.json << 'EOF'
+          {
+            "project_info": {"project_number": "000000000000", "project_id": "ci-dummy", "storage_bucket": "ci-dummy.appspot.com"},
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                "android_client_info": {"package_name": "com.example.bank"}
+              },
+              "api_key": [{"current_key": "dummy"}]
+            }],
+            "configuration_version": "1"
+          }
+          EOF
+      - name: Unit tests
 
   compose:
     runs-on: ubuntu-latest
