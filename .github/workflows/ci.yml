@@ -18,8 +18,8 @@ jobs:
       - name: Run core tests
         working-directory: core
         run: |
-          pip install pytest
-          pytest test_apr.py test_listing_agent.py -v
+          pip install pytest joblib pandas
+          pytest -v
 
   ai-engine:
     runs-on: ubuntu-latest
