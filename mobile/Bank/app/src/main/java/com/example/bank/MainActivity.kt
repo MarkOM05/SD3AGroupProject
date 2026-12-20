@@ -38,7 +38,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
-import com.google.gson.annotations.SerializedName
 import com.stripe.android.PaymentConfiguration
 import com.stripe.android.paymentsheet.PaymentSheet
 import com.stripe.android.paymentsheet.PaymentSheetResult
@@ -124,12 +123,12 @@ data class StressTestCreate(val rateShockBps: Int)
 data class ParseListingRequest(val url: String)
 
 data class ParsedListingValues(
-    @SerializedName("asking_price") val askingPrice: Int? = null,
-    @SerializedName("floor_area_m2") val sizeSqm: Int? = null,
-    @SerializedName("bedrooms") val bedrooms: Int? = null,
-    @SerializedName("county") val county: String? = null,
-    @SerializedName("property_type") val type: String? = null,
-    @SerializedName("ber") val berRating: String? = null
+    val asking_price: Int? = null,
+    val floor_area_m2: Int? = null,
+    val bedrooms: Int? = null,
+    val county: String? = null,
+    val property_type: String? = null,
+    val ber: String? = null
 )
 
 data class ParsedListingResponse(
@@ -677,9 +676,9 @@ fun ListingImportSection(onParsed: (ParsedListingValues) -> Unit) {
                         if (res.isSuccessful && res.body() != null) {
                             val values = res.body()!!.values
                             val nothingRead = values == null || (
-                                    values.county == null && values.sizeSqm == null &&
-                                            values.bedrooms == null && values.type == null &&
-                                            values.berRating == null && values.askingPrice == null
+                                    values.county == null && values.floor_area_m2 == null &&
+                                            values.bedrooms == null && values.property_type == null &&
+                                            values.ber == null && values.asking_price == null
                                     )
 
                             if (nothingRead) {
@@ -829,9 +828,9 @@ fun Affordability(navController: NavController, title: String) {
 
         ListingImportSection { p ->
             p.county?.let { c -> COUNTIES.find { it.equals(c, true) }?.let { county = it } }
-            p.sizeSqm?.let { sizeSqm = it.toString() }
+            p.floor_area_m2?.let { sizeSqm = it.toString() }
             p.bedrooms?.let { bedrooms = it.toString() }
-            p.type?.let { raw ->
+            p.property_type?.let { raw ->
                 val t = raw.trim().lowercase()
                 val mapped = when {
                     t == "any property" || t == "site" -> null
@@ -846,8 +845,8 @@ fun Affordability(navController: NavController, title: String) {
                 }
                 mapped?.let { propertyType = it }
             }
-            p.berRating?.let { b -> BER_VALUES.find { it.equals(b, true) }?.let { ber = it } }
-            p.askingPrice?.let { propertyValue = it.toString() }
+            p.ber?.let { b -> BER_VALUES.find { it.equals(b, true) }?.let { ber = it } }
+            p.asking_price?.let { propertyValue = it.toString() }
         }
         CustomDropdown("County", county, COUNTIES, { county = it })
         Spacer(Modifier.height(8.dp))
@@ -1070,9 +1069,9 @@ fun FairPriceCheckerScreen(navController: NavController) {
 
         ListingImportSection { p ->
             p.county?.let { c -> COUNTIES.find { it.equals(c, true) }?.let { county = it } }
-            p.sizeSqm?.let { sizeSqm = it.toString() }
+            p.floor_area_m2?.let { sizeSqm = it.toString() }
             p.bedrooms?.let { bedrooms = it.toString() }
-            p.type?.let { raw ->
+            p.property_type?.let { raw ->
                 val t = raw.trim().lowercase()
                 val mapped = when {
                     t == "any property" || t == "site" -> null
@@ -1087,8 +1086,8 @@ fun FairPriceCheckerScreen(navController: NavController) {
                 }
                 mapped?.let { propertyType = it }
             }
-            p.berRating?.let { b -> BER_VALUES.find { it.equals(b, true) }?.let { ber = it } }
-            p.askingPrice?.let { askingPrice = it.toString() }
+            p.ber?.let { b -> BER_VALUES.find { it.equals(b, true) }?.let { ber = it } }
+            p.asking_price?.let { askingPrice = it.toString() }
         }
 
         CustomDropdown("County", county, COUNTIES, { county = it })
