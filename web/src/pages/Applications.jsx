@@ -21,6 +21,7 @@ function Applications() {
 	const [aprPercent, setAprPercent] = useState("");
 	const [creditMemo, setCreditMemo] = useState("");
 	const [approving, setApproving] = useState(false);
+	const [declining, setDeclining] = useState(false);
 	const [approvalMessage, setApprovalMessage] = useState("");
 	const [filteredApplications, setFilteredApplications] = useState([]);
 	const processingCount = applications.filter((application) => {
@@ -109,6 +110,56 @@ function Applications() {
 			setApprovalMessage(error.message);
 		} finally {
 			setApproving(false);
+		}
+	}
+	
+	async function handleDecline() {
+		if (!selectedApplication) {
+			return;
+		}
+
+		setDeclining(true);
+		setApprovalMessage("");
+
+		try {
+			const user = auth.currentUser;
+
+			if (!user) {
+				throw new Error("You must be logged in.");
+			}
+
+			const token = await user.getIdToken();
+
+			const response = await fetch(
+				API_BASE_URL + "/applications/" +
+				selectedApplication.id + "/decline",
+				{
+					method: "POST",
+					headers: {
+						"Authorization": "Bearer " + token
+					}
+				}
+			);
+
+			const result = await response.json();
+
+			if (!response.ok) {
+				throw new Error(
+					result.detail || "Unable to decline application."
+				);
+			}
+
+			setApprovalMessage(
+				typeof result === "string"
+					? result
+					: "Application declined successfully."
+			);
+
+		} catch (error) {
+			console.error("Decline error:", error);
+			setApprovalMessage(error.message);
+		} finally {
+			setDeclining(false);
 		}
 	}
 	
@@ -349,7 +400,7 @@ function Applications() {
 		}
 	}
 	
-	let buttonText = "Approve Application";
+	let buttonText = "Approve";
 
 	if (approving === true) { buttonText = "Approving...";}
 	return (
@@ -635,6 +686,14 @@ function Applications() {
 						>
 							{buttonText}
 						</button>
+						
+						<button
+							type="button"
+							onClick={handleDecline}
+							disabled={declining || approving}
+						>
+							{declining ? "Declining..." : "Decline"}
+						</button>
 
 						<p>{approvalMessage}</p>
 					</section>
@@ -642,10 +701,6 @@ function Applications() {
 
 				{/* Popup Actions */}
 				<footer className="popup-footer">
-					<button type="button" disabled>
-						AI Analysis
-					</button>
-
 					<button
 						type="button"
 						onClick={() => setSelectedApplication(null)}

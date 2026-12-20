@@ -698,7 +698,12 @@
   border-radius: 6px;
   padding: 10px 16px;
   font-size: 13px;
+  cursor: pointer;
+}
+
+.decision-header button:disabled {
   cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .decision-result {
@@ -1247,6 +1252,7 @@
     padding: 11px 18px;
     font-size: 14px;
     cursor: pointer;
+	margin-right: 12px;
 }
 
 .audit-hash-section button:hover {
@@ -1271,4 +1277,8 @@
     font-size: 13px;
     margin-top: 10px;
     font-weight: 500;
+}
+
+.approval-form button {
+    margin-left: 12px;
 }
