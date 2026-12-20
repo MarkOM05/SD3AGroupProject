@@ -19,7 +19,7 @@ def read_csv(text):
 
 # downloads the latest values of one ecb series
 def download(series, count):
-    response = requests.get(ECB_URL.format(series, count), timeout=20)
+    response = requests.get(ECB_URL.format(series, count), timeout=45)
     response.raise_for_status()
     return read_csv(response.text)
 
