@@ -51,6 +51,7 @@ function Header() {
 			<li><NavLink to="/applications">Applications</NavLink></li>
 			<li><NavLink to="/ai-analysis">AI Analysis</NavLink></li>
 			<li><NavLink to="/blockchain">Blockchain</NavLink></li>
+			<li><NavLink to="/messages">Messages</NavLink></li>
 			{userRole === "underwriter" && (
 				<li>
 					<NavLink to="/macro-stress-testing">

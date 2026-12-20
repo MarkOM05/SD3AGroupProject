@@ -65,19 +65,27 @@ function MacroStressTesting() {
         }
     }
 
-    function formatValue(value) {
-        if (typeof value === "number") {
-            return value.toLocaleString("en-IE", {
-                maximumFractionDigits: 2
-            });
-        }
+    
+	function formatValue(value) {
+		if (typeof value === "number") {
+			return value.toLocaleString("en-IE", {
+				maximumFractionDigits: 2
+			});
+		}
 
-        if (value === null || value === undefined) {
-            return "Not available";
-        }
+		if (value === null || value === undefined) {
+			return "Not available";
+		}
 
-        return value;
-    }
+		if (typeof value === "object") {
+			return Object.entries(value).map(([key, amount]) => {
+				return key + ": " + formatValue(amount);
+			}).join(" | ");
+		}
+
+		return String(value);
+	}
+
 
     function formatLabel(value) {
         return value
