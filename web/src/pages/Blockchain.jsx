@@ -10,6 +10,8 @@ function Blockchain() {
 		return loan.tokenId !== undefined && loan.tokenId !== null;
 	}).length;
 	const [copyMessage, setCopyMessage] = useState("");
+	const [verificationMessage, setVerificationMessage] = useState("");
+	const [verifying, setVerifying] = useState(false);
 	const auditRecords = loans.filter((loan) => {return loan.auditHash !== "";}).length;
 	
 	useEffect(() => {
@@ -87,6 +89,45 @@ function Blockchain() {
 			.catch(() => {
 				setCopyMessage("Unable to copy audit hash.");
 			});
+	}
+	
+	async function handleVerify() {
+		if (!selectedLoan) {
+			return;
+		}
+
+		setVerifying(true);
+		setVerificationMessage("");
+
+		try {
+			const response = await fetch(
+				"https://sd3agroupproject.onrender.com/applications/" +
+				selectedLoan.loan + "/verify",
+				{
+					method: "GET"
+				}
+			);
+
+			const result = await response.json();
+
+			if (!response.ok) {
+				throw new Error(
+					result.detail || "Blockchain verification failed."
+				);
+			}
+
+			setVerificationMessage(
+				typeof result === "string"
+					? result
+					: JSON.stringify(result)
+			);
+
+		} catch (error) {
+			console.error("Verification error:", error);
+			setVerificationMessage(error.message);
+		} finally {
+			setVerifying(false);
+		}
 	}
 	
 	return (
@@ -242,6 +283,21 @@ function Blockchain() {
 									<p className="copy-message">
 										{copyMessage}
 									</p>
+								)}
+							</>
+						)}
+						{selectedLoan.tokenId !== undefined && selectedLoan.tokenId !== null && (
+							<>
+								<button
+									type="button"
+									onClick={handleVerify}
+									disabled={verifying}
+								>
+									{verifying ? "Verifying..." : "Verify Blockchain Record"}
+								</button>
+
+								{verificationMessage !== "" && (
+									<p className="copy-message">{verificationMessage}</p>
 								)}
 							</>
 						)}
