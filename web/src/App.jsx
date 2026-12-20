@@ -8,6 +8,7 @@ import Applications from "./pages/Applications";
 import AIAnalysis from "./pages/AIAnalysis";
 import Blockchain from "./pages/Blockchain";
 import Auth from "./pages/Auth";
+import MacroStressTesting from "./pages/MacroStressTesting";
 import "./App.css";
 
 // Check whether the user is logged in
@@ -57,6 +58,7 @@ function App() {
             <Route path="applications" element={<Applications />} />
             <Route path="ai-analysis" element={<AIAnalysis />} />
             <Route path="blockchain" element={<Blockchain />} />
+			<Route path="macro-stress-testing" element={<MacroStressTesting />}/>
           </Route>
         </Routes>
       </div>
