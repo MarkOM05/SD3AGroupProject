@@ -57,11 +57,6 @@ function Applications() {
 			return;
 		}
 
-		if (aprPercent === "" || isNaN(Number(aprPercent)) || Number(aprPercent) < 0 || Number(aprPercent) > 100) {
-			setApprovalMessage("Please enter an APR between 0 and 100.");
-			return;
-		}
-
 		if (creditMemo.trim() === "") {
 			setApprovalMessage("Please enter a reason for approval.");
 			return;
@@ -82,7 +77,6 @@ function Applications() {
 						"Authorization": "Bearer " + token
 					},
 					body: JSON.stringify({
-						aprPercent: Number(aprPercent),
 						creditMemo: creditMemo.trim()
 					})
 				}
@@ -128,12 +122,21 @@ function Applications() {
 
 			return applicantName.includes(search);
 		});
+		
+		matchingApplications.sort((a, b) => {
+			return (a.applicantName || "").localeCompare(b.applicantName || "");
+		});
 
 		setFilteredApplications(matchingApplications);
 	}
 
 	function handleShowAll() {
 		setSearchTerm("");
+		
+		const sortedApplications = [...applications].sort((a, b) => {
+			return (a.applicantName || "").localeCompare(b.applicantName || "");
+		});
+		
 		setFilteredApplications(applications);
 	}
 
@@ -174,9 +177,28 @@ function Applications() {
 						const userDocument = await getDoc(
 							doc(db, "users", application.borrowerId)
 						);
+						
+						const affordabilityDocument = await getDoc(
+							doc(db, "applications", document.id, "agentLogs", "affordability")
+						);
+						
+						const strategistDocument = await getDoc(
+							doc(db, "applications", document.id, "agentLogs", "strategist")
+						);
+
+						let affordability = {};
+						if (affordabilityDocument.exists()) {
+							affordability = affordabilityDocument.data();
+						}
+
+						let strategist = {};
+						if (strategistDocument.exists()) {
+							strategist = strategistDocument.data();
+						}
+						console.log("Strategist data:", strategist);
+
 
 						let applicantName = "Unknown Applicant";
-
 						if (userDocument.exists()) {
 							applicantName = userDocument.data().name;
 						}
@@ -184,14 +206,25 @@ function Applications() {
 						return {
 							...application,
 							id: document.id,
-							applicantName: applicantName
+							affordability: affordability,
+							applicantName: applicantName,
+							strategist: strategist
 						};
 					})
 				);
 
+				applicationList.sort((a, b) => {
+					return (a.applicantName || "").localeCompare(b.applicantName || "");
+				});
 				setApplications(applicationList);
 				setFilteredApplications(applicationList);
 				console.log("Applications loaded:", applicationList);
+				console.log("AI strategist results:", applicationList.map((application) => {
+					return {
+						id: application.id,
+						strategist: application.strategist
+					};
+				}));
 
 			} catch (error) {
 				console.error("Error loading applications:", error);
@@ -201,6 +234,20 @@ function Applications() {
 		});
 		return unsubscribe;
 	}, []);
+	let aiCreditMemo = "AI credit memo not available.";
+
+	if (selectedApplication) {
+		let strategist = selectedApplication.strategist;
+
+		if (strategist) {
+			if (strategist.output && strategist.output.reasoning) {
+				aiCreditMemo = strategist.output.reasoning;
+			} else if (strategist.reasoning) {
+				aiCreditMemo = strategist.reasoning;
+			}
+		}
+	}
+	
 	// Values used in the application details popup
 	let selectedProperty = {};
 	let askingPrice = 0;
@@ -210,6 +257,14 @@ function Applications() {
 	let annualGrossIncome = 0;
 	let monthlyGrossIncome = 0;
 	let outstandingDebts = 0;
+	let mortgageRepayment = 0;
+	let totalMonthlyRepayments = 0;
+	let mlValuation = 0;
+	let valuationDifference = 0;
+	let valuationStatus = "Pending";
+	let estimatedMonthlyDebtRepayment = 0;
+	let dtiRatio = "Not available";
+	let annualInterestRate = 3.43;
 
 	if (selectedApplication) {
 		if (selectedApplication.property) {
@@ -218,6 +273,15 @@ function Applications() {
 
 		askingPrice = Number(selectedProperty.askingPrice) || 0;
 		deposit = Number(selectedApplication.deposit) || 0;
+		
+		if (selectedApplication.affordability) {
+		if (selectedApplication.affordability.output) {
+			mortgageRepayment = Number(
+				selectedApplication.affordability.output.monthly_repayment
+			) || 0;
+			totalMonthlyRepayments = mortgageRepayment;
+		}
+	}
 
 		estimatedLoanAmount = askingPrice - deposit;
 
@@ -231,9 +295,60 @@ function Applications() {
 
 		annualGrossIncome = Number(selectedApplication.income) || 0;
 		monthlyGrossIncome = annualGrossIncome / 12;
-
 		outstandingDebts = Number(selectedApplication.debts) || 0;
+		
+		// Use the application's interest rate if available. Otherwise use the prototype default of 3.43%.
+		if (Number(selectedApplication.interestRate) > 0) {
+			annualInterestRate = Number(selectedApplication.interestRate);
+		}
+
+		// Calculate monthly mortgage repayment
+		const termYears = Number(selectedApplication.termYears) || 0;
+		const monthlyInterestRate = annualInterestRate / 100 / 12;
+		const numberOfPayments = termYears * 12;
+
+		if (estimatedLoanAmount > 0 && numberOfPayments > 0) {
+			if (monthlyInterestRate > 0) {
+				const rateMultiplier = Math.pow(
+					1 + monthlyInterestRate,
+					numberOfPayments
+				);
+
+				mortgageRepayment =
+					estimatedLoanAmount *
+					(monthlyInterestRate * rateMultiplier) /
+					(rateMultiplier - 1);
+			}
+		}
+
+		// Estimate monthly repayments on existing debts over 5 years
+		estimatedMonthlyDebtRepayment = outstandingDebts / 60;
+
+		// Calculate total monthly repayments
+		totalMonthlyRepayments =
+			mortgageRepayment + estimatedMonthlyDebtRepayment;
+
+		// Calculate estimated DTI
+		if (monthlyGrossIncome > 0) {
+			dtiRatio =
+				((totalMonthlyRepayments / monthlyGrossIncome) * 100).toFixed(2) + "%";
+		}
+		
+		mlValuation = Number(selectedApplication.mlValuation) || 0;
+
+		if (mlValuation > 0 && askingPrice > 0) {
+			valuationDifference = askingPrice - mlValuation;
+
+			if (valuationDifference > 0) {
+				valuationStatus = "Asking price above valuation";
+			} else if (valuationDifference < 0) {
+				valuationStatus = "Asking price below valuation";
+			} else {
+				valuationStatus = "In line with valuation";
+			}
+		}
 	}
+	
 	let buttonText = "Approve Application";
 
 	if (approving === true) { buttonText = "Approving...";}
@@ -411,12 +526,18 @@ function Applications() {
 
 						<div className="popup-field">
 							<span>ML Valuation</span>
-							<strong className="pending-value">Pending</strong>
+							<strong>
+								{mlValuation > 0 ? formatEuro(mlValuation) : "Not available"}
+							</strong>
 						</div>
 
 						<div className="popup-field">
 							<span>Valuation Difference</span>
-							<strong className="pending-value">Pending</strong>
+							<strong>
+								{mlValuation > 0 && askingPrice > 0
+									? formatEuro(valuationDifference)
+									: "Not available"}
+							</strong>
 						</div>
 
 						<div className="popup-field">
@@ -426,7 +547,7 @@ function Applications() {
 
 						<div className="popup-field">
 							<span>Valuation Status</span>
-							<strong className="pending-value">Pending</strong>
+							<strong>{valuationStatus}</strong>
 						</div>
 					</article>
 
@@ -455,17 +576,25 @@ function Applications() {
 
 						<div className="popup-field">
 							<span>Mortgage Repayment</span>
-							<strong className="pending-value">Pending</strong>
+							<strong>
+								{mortgageRepayment > 0
+									? formatEuro(mortgageRepayment)
+									: "Not available"}
+							</strong>
 						</div>
 
 						<div className="popup-field">
 							<span>Total Monthly Repayments</span>
-							<strong className="pending-value">Pending</strong>
+							<strong>
+								{totalMonthlyRepayments > 0
+									? formatEuro(totalMonthlyRepayments)
+									: "Not available"}
+							</strong>
 						</div>
 
 						<div className="popup-field">
-							<span>Debt-to-Income Ratio</span>
-							<strong className="pending-value">Pending</strong>
+							<span>Debt-to-Income Ratio (DTI)</span>
+							<strong>{dtiRatio}</strong>
 						</div>
 
 					</div>
@@ -475,18 +604,22 @@ function Applications() {
 				{userRole === "underwriter" && (
 					<section className="approval-form">
 						<h3>Underwriter Sign-Off</h3>
+						
+						<div className="ai-credit-memo">
+							<h4>AI-Generated Credit Memo</h4>
 
-						<label htmlFor="apr-percent">APR (%)</label>
-						<input
-							id="apr-percent"
-							type="number"
-							min="0"
-							max="100"
-							step="0.01"
-							value={aprPercent}
-							onChange={(event) => setAprPercent(event.target.value)}
-						/>
-
+							<p>
+								{selectedApplication.strategist &&
+								selectedApplication.strategist.output &&
+								selectedApplication.strategist.output.reasoning
+									? selectedApplication.strategist.output.reasoning
+									: selectedApplication.strategist &&
+									  selectedApplication.strategist.reasoning
+										? selectedApplication.strategist.reasoning
+										: "AI credit memo not available."}
+							</p>
+						</div>
+						
 						<label htmlFor="credit-memo">Credit Memo</label>
 						<textarea
 							id="credit-memo"
