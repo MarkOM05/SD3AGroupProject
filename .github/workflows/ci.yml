@@ -74,8 +74,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - name: Unit tests
-        if: hashFiles('mobile/gradlew') != ''
-        working-directory: mobile
+        if: hashFiles('mobile/Bank/gradlew') != ''
+        working-directory: mobile/Bank
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest
