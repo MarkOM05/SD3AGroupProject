@@ -145,6 +145,11 @@ data class ChatMessage(
     val timestamp: Long
 )
 
+data class SupportReplyResponse(
+    val category: String,
+    val reply: String
+)
+
 data class CreatePaymentIntentRequest(val applicationId: String, val purpose: String)
 data class CreatePaymentIntentResponse(val clientSecret: String)
 
@@ -196,6 +201,12 @@ interface BankApi {
         @Header("Authorization") auth: String,
         @Body body: ParseListingRequest
     ): Response<ParsedListingResponse>
+
+    @GET("/getSupportResponse")
+    suspend fun getSupportResponse(
+        @Header("Authorization") auth: String,
+        @Query("category") category: String
+    ): SupportReplyResponse
 }
 
 // =============================================================================
@@ -1863,12 +1874,6 @@ private fun SupportTab(uid: String?) {
     var lastTicketRef by remember { mutableStateOf<String?>(null) }
     var lastReply by remember { mutableStateOf<String?>(null) }
 
-    fun autoReply(cat: String): String = when (cat) {
-        "Payments" -> "Declined payments are not charged. If money has left your account it will be returned in 3-5 days."
-        "Application" -> "Your application is being reviewed. You'll be notified of any updates."
-        else -> "Thanks, we've received your account query and will reply within 1 business day."
-    }
-
     CustomDropdown("Category", category, categories, { category = it })
     Spacer(Modifier.height(8.dp))
     OutlinedTextField(
@@ -1891,24 +1896,39 @@ private fun SupportTab(uid: String?) {
             submitting = true; error = null
             scope.launch {
                 try {
+                    val token = FirebaseAuth.getInstance().currentUser
+                        ?.getIdToken(false)?.await()?.token
+                        ?: run {
+                            error = "Not logged in"; submitting = false; return@launch
+                        }
+
+                    // 1. Ask the API for the category reply
+                    val replyRes = RetrofitClient.api.getSupportResponse(
+                        auth = "Bearer $token",
+                        category = category.lowercase()
+                    )
+
+                    // 2. Store the ticket with the API reply
                     val ref = db.collection("supportTickets").document()
-                    val reply = autoReply(category)
                     ref.set(mapOf(
                         "userId" to uid,
                         "category" to category,
                         "subject" to subject,
                         "description" to description,
                         "status" to "Open",
-                        "reply" to reply,
+                        "reply" to replyRes.reply,
                         "createdAt" to System.currentTimeMillis()
                     )).await()
+
                     lastTicketRef = ref.id.take(8).uppercase()
-                    lastReply = reply
+                    lastReply = replyRes.reply
                     subject = ""; description = ""
                     Toast.makeText(context, "Ticket submitted", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     error = "Ticket error: ${e.message}"
-                } finally { submitting = false }
+                } finally {
+                    submitting = false
+                }
             }
         },
         enabled = !submitting,
