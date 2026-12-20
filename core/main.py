@@ -553,3 +553,30 @@ async def stripe_webhook(request: Request):
         update_payment(intent, "failed")
 
     return {"received": True}
+
+SUPPORT_RESPONSES = {
+    "account": (
+        "Thanks, we've received your ticket. For account issues, check that your "
+        "email is verified and try signing out and back in. If the problem continues, "
+        "our team will be in touch within 1-2 working days."
+    ),
+    "application": (
+        "Thanks, we've received your ticket. You can check your application status "
+        "under My Application. Your broker has been notified and will reply "
+        "within 1-2 working days."
+    ),
+    "payments": (
+        "Thanks, we've received your ticket. Declined payments are not charged. "
+        "If money has left your account it will be returned in 3-5 days."
+    ),
+}
+
+
+@app.get("/getSupportResponse")
+def get_support_response(category: Literal["account", "application", "payments"],
+                         authorization: Optional[str] = Header(None)):
+    # 1. only a logged-in borrower can get a support reply
+    require_role(authorization, "borrower")
+
+    # 2. send back the reply for the category (an unknown category is rejected by FastAPI with 422)
+    return {"category": category, "reply": SUPPORT_RESPONSES[category]}
