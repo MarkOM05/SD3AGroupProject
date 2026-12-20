@@ -52,7 +52,7 @@ function Dashboard() {
 			} else if (userRole === "broker") {
 				applicationsQuery = query(
 				collection(db, "applications"),
-				where("brokerId", "==", currentUser.uid)
+				where("assignedBrokerId", "==", currentUser.uid)
 				);
 			} else {
 				setApplications([]);
