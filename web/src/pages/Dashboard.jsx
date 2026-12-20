@@ -131,54 +131,47 @@ function Dashboard() {
         </article>
     </section>
 
-    <section className="dashboard-grid">
-        <article className="dashboard-panel">
-          <h3>Loan Applications</h3>
-		  {loadingApplications && (
-			<p>Loading applications...</p>
-		  )}
-
-		  {!loadingApplications && applications.length === 0 && (
-			<p>No applications found.</p>
-		  )}
-
-		  {!loadingApplications && applications.length > 0 && (
-			<ul>
-			  {applications.map((application) => (
-				<li key={application.id}>
-				  <h4>{application.loanType}</h4>
-
-				  <p>Status: {application.status}</p>
-
-				  <p>
-					County: {application.property && application.property.county}
-				  </p>
-
-				  <p>
-					Asking price: {application.property && application.property.askingPrice}
-				  </p>
-				</li>
-			  ))}
-			</ul>
-		  )}
+    
+	<section className="dashboard-grid">
+		<article className="dashboard-panel">
+			<h3>Loan Applications</h3>
+			<p>
+				View your current mortgage applications, monitor their
+				progress and keep track of important application details.
+			</p>
+			<a href="/applications">View Applications</a>
 		</article>
 
-        <article className="dashboard-panel">
-          <h3>AI Committee</h3>
-          <p>Preview of AI Analysis</p>
-        </article>
+		<article className="dashboard-panel">
+			<h3>AI Committee</h3>
+			<p>
+				Explore AI-assisted loan assessments, risk indicators
+				and recommendations to support lending decisions.
+			</p>
+			<a href="/ai-analysis">View AI Analysis</a>
+		</article>
 
-        <article className="dashboard-panel">
-          <h3>Property Valuation</h3>
-          <p>Preview of Property Valuation</p>
-        </article>
+		<article className="dashboard-panel">
+			<h3>Stress Testing</h3>
+			<p>
+				Explore how changes in interest rates and property values
+				could affect the mortgage portfolio and identify potential
+				lending risks.
+			</p>
+			<a href="/macro-stress-testing">View Stress Testing</a>
+		</article>
 
-        <article className="dashboard-panel">
-          <h3>Blockchain</h3>
-          <p>Preview of Blockchain</p>
-        </article>
+		<article className="dashboard-panel">
+			<h3>Blockchain</h3>
+			<p>
+				Discover how blockchain supports secure, transparent
+				and traceable records throughout the lending process.
+			</p>
+			<a href="/blockchain">View Blockchain</a>
+		</article>
 
-      </section>
+	</section>
+
 
     </main>
   );
