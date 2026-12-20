@@ -91,7 +91,7 @@ function AIAnalysis() {
                 } else if (role === "broker") {
                     applicationsQuery = query(
                         collection(db, "applications"),
-                        where("brokerId", "==", user.uid)
+                        where("assignedBrokerId", "==", user.uid)
                     );
                 } else {
                     setApplications([]);
