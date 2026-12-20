@@ -132,7 +132,7 @@ class ApprovalIn(BaseModel):
     # deposit, term) is loaded from Firestorethe underwriter comes from the login token.
 
     aprPercent: float = Field(ge=0, le=100)
-    creditMemo: str = Field(min_length=1)
+    underwriterReasoning: str = Field(min_length=1)
 
 class CheckoutRequest(BaseModel):
     applicationId: str

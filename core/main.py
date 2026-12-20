@@ -28,6 +28,7 @@ import stripe
 
 from models import (
     AffordabilityIn,
+    ApprovalIn,
     ApplicationForm,
     PropertySpec,
     Status,
@@ -147,7 +148,7 @@ def valuation(body: PropertySpec, authorization: Optional[str] = Header(None)):
 APPROVABLE = {"Applied", Status.submitted.value, Status.ai_deliberated.value}
 
 @app.post("/applications/{app_id}/approve")
-def approve(app_id: str, authorization: Optional[str] = Header(None)):
+def approve(app_id: str, body: ApprovalIn, authorization: Optional[str] = Header(None)):
     # Only a logged-in underwriter may approve
     underwriter_id = store.require_role(authorization, "underwriter")
 
@@ -158,7 +159,8 @@ def approve(app_id: str, authorization: Optional[str] = Header(None)):
 
     # The APR and credit memo come from the committee's saved results, not from the request
     #apr = application.get("aprPercent")
-    apr = 5
+    apr = application.get("aprPercent")
+    underwriter_reasoning = body.underwriterReasoning.strip()
     credit_memo = application.get("creditMemo")
     if not isinstance(apr, (int, float)) or not 0 <= apr <= 100 or not credit_memo:
         ref.update({"status": application["status"]})  # put the old status back
@@ -179,6 +181,7 @@ def approve(app_id: str, authorization: Optional[str] = Header(None)):
         "termMonths": application["termYears"] * 12,
         "aprPercent": apr,
         "creditMemo": credit_memo,
+        "underwriterReasoning": underwriter_reasoning,
     }
     audit_json = json.dumps(audit_record, sort_keys=True)
 
@@ -194,6 +197,7 @@ def approve(app_id: str, authorization: Optional[str] = Header(None)):
         "status": Status.approved.value,
         "aprBps": round(apr * 100),
         "auditRecord": audit_json,
+        "underwriterReasoning": underwriter_reasoning,
         "approvedBy": underwriter_id,
         "updatedAt": store.SERVER_TIMESTAMP,
         **result,  # tokenId, auditHash, txHash, auditTxHash
