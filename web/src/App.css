@@ -1282,3 +1282,400 @@
 .approval-form button {
     margin-left: 12px;
 }
+/* Macro Stress Testing Page */
+.macro-stress-page {
+    padding: 30px;
+    background-color: #f5f7fa;
+    min-height: 100vh;
+    color: #263445;
+    font-family: Arial, sans-serif;
+    box-sizing: border-box;
+}
+
+/* Page heading */
+.stress-page-header {
+    margin-bottom: 30px;
+    text-align: left;
+}
+
+.stress-page-header h2 {
+    font-size: 28px;
+    margin-bottom: 8px;
+    color: #172b4d;
+}
+
+.stress-page-header p {
+    color: #718096;
+    font-size: 15px;
+}
+
+/* Stress scenario controls */
+
+.stress-test-controls {
+    background-color: #ffffff;
+    padding: 24px;
+    margin-bottom: 30px;
+    border: 1px solid #e5eaf0;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.stress-test-controls h3 {
+    color: #172b4d;
+    font-size: 18px;
+    margin: 0 0 20px;
+}
+
+.stress-input-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 25px;
+    margin-bottom: 20px;
+}
+
+.stress-input-group label {
+    display: block;
+    color: #263445;
+    font-size: 14px;
+    font-weight: bold;
+    margin-bottom: 8px;
+}
+
+.input-with-unit {
+    display: flex;
+    align-items: center;
+    max-width: 400px;
+}
+
+.input-with-unit input {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #cbd5e0;
+    border-radius: 6px;
+    font-size: 14px;
+    box-sizing: border-box;
+}
+
+.input-with-unit span {
+    color: #718096;
+    font-size: 13px;
+    margin-left: 10px;
+    white-space: nowrap;
+}
+
+.stress-input-group small {
+    display: block;
+    color: #718096;
+    font-size: 12px;
+    margin-top: 7px;
+}
+
+.run-stress-button {
+    background-color: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 11px 20px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.run-stress-button:hover {
+    background-color: #1d4ed8;
+}
+
+.run-stress-button:disabled {
+    background-color: #a0aec0;
+    cursor: not-allowed;
+}
+
+.macro-stress-page .error-message {
+    color: #b91c1c;
+    font-size: 14px;
+    margin-top: 15px;
+}
+
+/* Results heading */
+
+.stress-test-results {
+    margin-top: 30px;
+}
+
+.results-heading {
+    margin-bottom: 20px;
+}
+
+.results-heading h3 {
+    color: #172b4d;
+    font-size: 20px;
+    margin: 0 0 8px;
+}
+
+.results-heading p {
+    color: #718096;
+    font-size: 14px;
+}
+
+.results-status {
+    display: inline-block;
+    background-color: #e8edf5;
+    color: #172b4d;
+    padding: 7px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: bold;
+    margin-top: 12px;
+}
+
+/* Summary cards */
+
+.stress-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 20px;
+    margin-bottom: 25px;
+}
+
+.summary-card {
+    background-color: #ffffff;
+    padding: 24px;
+    border-radius: 10px;
+    border: 1px solid #e5eaf0;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.summary-card span {
+    display: block;
+    font-size: 14px;
+    color: #718096;
+    margin-bottom: 15px;
+}
+
+.summary-card strong {
+    display: block;
+    font-size: 28px;
+    font-weight: bold;
+    color: #172b4d;
+}
+
+.summary-card small {
+    display: block;
+    color: #718096;
+    font-size: 12px;
+    margin-top: 8px;
+}
+
+.summary-warning strong {
+    color: #dc2626;
+}
+
+/* Scenario information */
+
+.scenario-banner {
+    display: flex;
+    gap: 50px;
+    background-color: #e8edf5;
+    border: 1px solid #e5eaf0;
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin-bottom: 25px;
+}
+
+.scenario-banner span {
+    display: block;
+    color: #718096;
+    font-size: 13px;
+    margin-bottom: 8px;
+}
+
+.scenario-banner strong {
+    display: block;
+    color: #172b4d;
+    font-size: 20px;
+}
+
+/* Before and after portfolio cards */
+
+.portfolio-comparison {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    margin-bottom: 25px;
+}
+
+.portfolio-panel {
+    background-color: #ffffff;
+    padding: 24px;
+    border: 1px solid #e5eaf0;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    min-width: 0;
+}
+
+.portfolio-panel h4,
+.applications-panel h4 {
+    color: #172b4d;
+    font-size: 17px;
+    margin: 0 0 8px;
+}
+
+.portfolio-panel > p,
+.panel-heading p {
+    color: #718096;
+    font-size: 13px;
+    margin-bottom: 18px;
+}
+
+.portfolio-grid {
+    display: flex;
+    flex-direction: column;
+}
+
+.portfolio-metric {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    padding: 13px 0;
+    border-bottom: 1px solid #e5eaf0;
+}
+
+.portfolio-metric:last-child {
+    border-bottom: none;
+}
+
+.portfolio-metric span {
+    color: #718096;
+    font-size: 13px;
+}
+
+.portfolio-metric strong {
+    color: #172b4d;
+    font-size: 14px;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+/* Applications tables */
+
+.applications-panel {
+    background-color: #ffffff;
+    padding: 24px;
+    margin-bottom: 25px;
+    border: 1px solid #e5eaf0;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.panel-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.panel-heading p {
+    margin: 0;
+}
+
+.count-pill {
+    background-color: #e8edf5;
+    color: #172b4d;
+    padding: 7px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.stress-table-wrapper {
+    overflow-x: auto;
+}
+
+.stress-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.stress-table th {
+    background-color: #f5f7fa;
+    color: #526174;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 15px;
+    border-bottom: 1px solid #e5eaf0;
+}
+
+.stress-table td {
+    color: #263445;
+    font-size: 14px;
+    padding: 16px 15px;
+    border-bottom: 1px solid #e5eaf0;
+}
+
+.stress-table tbody tr:hover {
+    background-color: #f5f7fa;
+}
+
+.failure-label {
+    display: inline-block;
+    background-color: #fee2e2;
+    color: #991b1b;
+    padding: 6px 11px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.empty-results {
+    color: #166534;
+    background-color: #f0fdf4;
+    padding: 14px;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.excluded-list {
+    padding-left: 20px;
+    color: #526174;
+    font-size: 14px;
+}
+
+.excluded-list li {
+    padding: 7px 0;
+}
+
+/* Smaller screens */
+
+@media (max-width: 800px) {
+    .stress-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .portfolio-comparison,
+    .stress-input-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    .macro-stress-page {
+        padding: 20px 15px;
+    }
+
+    .stress-summary {
+        grid-template-columns: 1fr;
+    }
+
+    .scenario-banner {
+        flex-direction: column;
+        gap: 20px;
+    }
+
+    .panel-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}

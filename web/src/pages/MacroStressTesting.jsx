@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { auth } from "../firebase";
+
 const API_BASE_URL = "https://sd3agroupproject.onrender.com";
 
 function MacroStressTesting() {
@@ -8,176 +9,308 @@ function MacroStressTesting() {
     const [loading, setLoading] = useState(false);
     const [errorMessage, setErrorMessage] = useState("");
     const [results, setResults] = useState(null);
-	
-	async function handleRunStressTest() {
-		setLoading(true);
-		setErrorMessage("");
-		setResults(null);
 
-		try {
-			const user = auth.currentUser;
+    async function handleRunStressTest() {
+        setLoading(true);
+        setErrorMessage("");
+        setResults(null);
 
-			if (!user) {
-				throw new Error("Please sign in again.");
-			}
+        try {
+            const user = auth.currentUser;
 
-			if (
-				rateShockBps < 100 ||
-				rateShockBps > 300 ||
-				priceDropPercent < 0 ||
-				priceDropPercent >= 100 ||
-				rateShockBps === "" ||
-				priceDropPercent === ""
-			) {
-				throw new Error("Please enter valid stress-test values.");
-			}
+            if (!user) {
+                throw new Error("Please sign in again.");
+            }
 
-			const token = await user.getIdToken();
+            if (
+                rateShockBps < 100 ||
+                rateShockBps > 300 ||
+                priceDropPercent < 0 ||
+                priceDropPercent >= 100 ||
+                rateShockBps === "" ||
+                priceDropPercent === ""
+            ) {
+                throw new Error("Please enter valid stress-test values.");
+            }
 
-			const response = await fetch(API_BASE_URL + "/stress-test", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"Authorization": "Bearer " + token
-				},
-				body: JSON.stringify({
-					rateShockBps: Number(rateShockBps),
-					priceDropPercent: Number(priceDropPercent)
-				})
-			});
+            const token = await user.getIdToken();
 
-			const result = await response.json();
+            const response = await fetch(API_BASE_URL + "/stress-test", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + token
+                },
+                body: JSON.stringify({
+                    rateShockBps: Number(rateShockBps),
+                    priceDropPercent: Number(priceDropPercent)
+                })
+            });
 
-			if (!response.ok) {
-				throw new Error(
-					result.detail || "Unable to run stress test."
-				);
-			}
+            const result = await response.json();
 
-			setResults(result);
+            if (!response.ok) {
+                throw new Error(
+                    result.detail || "Unable to run stress test."
+                );
+            }
 
-		} catch (error) {
-			console.error("Stress test error:", error);
-			setErrorMessage(error.message);
-		} finally {
-			setLoading(false);
-		}
-	}
+            setResults(result);
+
+        } catch (error) {
+            console.error("Stress test error:", error);
+            setErrorMessage(error.message);
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    function formatValue(value) {
+        if (typeof value === "number") {
+            return value.toLocaleString("en-IE", {
+                maximumFractionDigits: 2
+            });
+        }
+
+        if (value === null || value === undefined) {
+            return "Not available";
+        }
+
+        return value;
+    }
+
+    function formatLabel(value) {
+        return value
+            .replace(/([A-Z])/g, " $1")
+            .replace(/^./, function (letter) {
+                return letter.toUpperCase();
+            });
+    }
+
+    function renderPortfolio(data) {
+        if (!data) {
+            return <p>No portfolio data available.</p>;
+        }
+
+        return (
+            <div className="portfolio-grid">
+                {Object.entries(data).map(([key, value]) => (
+                    <article className="portfolio-metric" key={key}>
+                        <span>{formatLabel(key)}</span>
+                        <strong>{formatValue(value)}</strong>
+                    </article>
+                ))}
+            </div>
+        );
+    }
 
     return (
         <main className="macro-stress-page">
-            <header className="page-header">
-                <h2>Macro Stress Testing</h2>
-                <p>
-                    Test how changes in interest rates and property
-                    valuations affect the active loan portfolio.
-                </p>
+            <header className="stress-page-header">
+                <div>
+                    <h2>Macro Stress Testing</h2>
+                    <p>
+                        Assess how interest rate increases and property
+                        market declines could affect your active loan portfolio.
+                    </p>
+                </div>
             </header>
 
             <section className="stress-test-controls">
-                <h3>Stress Scenario</h3>
+                <div className="section-heading">
+                    <div>
+                        <span className="stress-eyebrow">SCENARIO CONFIGURATION</span>
+                        <h3>Build a Stress Scenario</h3>
+                    </div>
+                </div>
 
-                <label htmlFor="rate-shock">
-                    Interest Rate Shock (basis points)
-                </label>
+                <div className="stress-input-grid">
+                    <div className="stress-input-group">
+                        <label htmlFor="rate-shock">
+                            Interest Rate Shock
+                        </label>
+                        <div className="input-with-unit">
+                            <input
+                                id="rate-shock"
+                                type="number"
+                                min="100"
+                                max="300"
+                                value={rateShockBps}
+                                onChange={(event) =>
+                                    setRateShockBps(event.target.value)
+                                }
+                            />
+                            <span>Basis points</span>
+                        </div>
+                        <small>Enter a value between 100 and 300.</small>
+                    </div>
 
-                <input
-                    id="rate-shock"
-                    type="number"
-                    min="100"
-                    max="300"
-                    value={rateShockBps}
-                    onChange={(event) =>
-                        setRateShockBps(event.target.value)
-                    }
-                />
+                    <div className="stress-input-group">
+                        <label htmlFor="price-drop">
+                            Property Price Drop
+                        </label>
+                        <div className="input-with-unit">
+                            <input
+                                id="price-drop"
+                                type="number"
+                                min="0"
+                                max="99.99"
+                                step="0.01"
+                                value={priceDropPercent}
+                                onChange={(event) =>
+                                    setPriceDropPercent(event.target.value)
+                                }
+                            />
+                            <span>%</span>
+                        </div>
+                        <small>Enter a percentage below 100%.</small>
+                    </div>
+                </div>
 
-                <label htmlFor="price-drop">
-                    Property Price Drop (%)
-                </label>
-
-                <input
-                    id="price-drop"
-                    type="number"
-                    min="0"
-                    max="99.99"
-                    step="0.01"
-                    value={priceDropPercent}
-                    onChange={(event) =>
-                        setPriceDropPercent(event.target.value)
-                    }
-                />
-
-                <button type="button"
-					onClick={handleRunStressTest}
-					disabled={loading}>
-					{loading ? "Running Stress Test..." : "Run Stress Test"}
+                <button
+                    className="run-stress-button"
+                    type="button"
+                    onClick={handleRunStressTest}
+                    disabled={loading}
+                >
+                    {loading ? "Running Analysis..." : "Run Stress Test"}
                 </button>
-				{errorMessage && (
-					<p className="error-message">{errorMessage}</p>
-				)}
+
+                {errorMessage && (
+                    <p className="error-message">{errorMessage}</p>
+                )}
             </section>
+
             {results && (
                 <section className="stress-test-results">
-                    <h3>Stress Test Results</h3>
+                    <div className="results-heading">
+                        <div>
+                            <span className="stress-eyebrow">ANALYSIS COMPLETE</span>
+                            <h3>Portfolio Impact Overview</h3>
+                            <p>
+                                Results from the selected economic stress scenario.
+                            </p>
+                        </div>
+                        <span className="results-status">Results Available</span>
+                    </div>
 
                     <div className="stress-summary">
-                        <article>
-                            <h4>Active Applications</h4>
-                            <p>{results.activeApplications}</p>
+                        <article className="summary-card">
+                            <span>Active Applications</span>
+                            <strong>{results.activeApplications}</strong>
+                            <small>Total active portfolio</small>
                         </article>
 
-                        <article>
-                            <h4>Applications Tested</h4>
-                            <p>{results.testedApplications}</p>
+                        <article className="summary-card">
+                            <span>Applications Tested</span>
+                            <strong>{results.testedApplications}</strong>
+                            <small>Successfully assessed</small>
                         </article>
 
-                        <article>
-                            <h4>Applications Failing</h4>
-                            <p>{results.failing.length}</p>
+                        <article className="summary-card summary-warning">
+                            <span>Applications Failing</span>
+                            <strong>{results.failing.length}</strong>
+                            <small>Require further review</small>
                         </article>
 
-                        <article>
-                            <h4>Applications Excluded</h4>
-                            <p>{results.excluded.length}</p>
+                        <article className="summary-card">
+                            <span>Applications Excluded</span>
+                            <strong>{results.excluded.length}</strong>
+                            <small>Incomplete application data</small>
                         </article>
                     </div>
 
-                    <h3>Portfolio Before Stress</h3>
-                    <pre>{JSON.stringify(results.before, null, 2)}</pre>
+                    <div className="scenario-banner">
+                        <div>
+                            <span>Interest rate increase</span>
+                            <strong>+{rateShockBps} bps</strong>
+                        </div>
+                        <div>
+                            <span>Property price decrease</span>
+                            <strong>-{priceDropPercent}%</strong>
+                        </div>
+                    </div>
 
-                    <h3>Portfolio After Stress</h3>
-                    <pre>{JSON.stringify(results.after, null, 2)}</pre>
+                    <div className="portfolio-comparison">
+                        <article className="portfolio-panel">
+                            <h4>Portfolio Before Stress</h4>
+                            <p>Original portfolio position</p>
+                            {renderPortfolio(results.before)}
+                        </article>
 
-                    <h3>Applications Failing After Stress</h3>
+                        <article className="portfolio-panel">
+                            <h4>Portfolio After Stress</h4>
+                            <p>Position under the selected scenario</p>
+                            {renderPortfolio(results.after)}
+                        </article>
+                    </div>
 
-                    {results.failing.length > 0 ? (
-                        <ul>
-                            {results.failing.map((application) => (
-                                <li key={application.applicationId}>
-                                    Application: {application.applicationId}
-                                    {" — "}
-                                    Result: {application.result}
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p>No applications failed under this scenario.</p>
-                    )}
+                    <div className="applications-panel">
+                        <div className="panel-heading">
+                            <div>
+                                <h4>Applications Requiring Attention</h4>
+                                <p>Applications that no longer pass after stress testing.</p>
+                            </div>
+                            <span className="count-pill">
+                                {results.failing.length} flagged
+                            </span>
+                        </div>
 
-                    <h3>Excluded Applications</h3>
+                        {results.failing.length > 0 ? (
+                            <div className="stress-table-wrapper">
+                                <table className="stress-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Application ID</th>
+                                            <th>Result</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {results.failing.map((application) => (
+                                            <tr key={application.applicationId}>
+                                                <td>{application.applicationId}</td>
+                                                <td>
+                                                    <span className="failure-label">
+                                                        {application.result}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        ) : (
+                            <p className="empty-results">
+                                No applications failed under this scenario.
+                            </p>
+                        )}
+                    </div>
 
-                    {results.excluded.length > 0 ? (
-                        <ul>
-                            {results.excluded.map((applicationId) => (
-                                <li key={applicationId}>
-                                    {applicationId}
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p>No applications were excluded.</p>
-                    )}
+                    <div className="applications-panel excluded-panel">
+                        <div className="panel-heading">
+                            <div>
+                                <h4>Excluded Applications</h4>
+                                <p>Applications missing figures required for testing.</p>
+                            </div>
+                            <span className="count-pill">
+                                {results.excluded.length} excluded
+                            </span>
+                        </div>
+
+                        {results.excluded.length > 0 ? (
+                            <ul className="excluded-list">
+                                {results.excluded.map((applicationId) => (
+                                    <li key={applicationId}>
+                                        {applicationId}
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="empty-results">
+                                No applications were excluded.
+                            </p>
+                        )}
+                    </div>
                 </section>
             )}
         </main>
