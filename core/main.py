@@ -36,6 +36,8 @@ from models import (
     ParseRequest
 )
 
+from audit_pack import audit_pack_csv, audit_pack_pdf, audit_pack_rows
+
 stripe.api_key = os.environ["STRIPE_PRIVATE_KEY"]
 
 app = FastAPI(title="AL Core API")
@@ -344,8 +346,37 @@ def decline(app_id: str, authorization: Optional[str] = Header(None)):
 
 
 @app.get("/applications/{app_id}/audit-pack")
-def audit_pack(app_id: str, format: Literal["pdf", "csv"] = "pdf"):
-    raise HTTPException(status_code=501, detail="Not implemented in Sprint 1")
+def audit_pack(app_id: str, format: Literal["pdf", "csv"] = "pdf",
+               authorization: Optional[str] = Header(None)):
+    # 1. only underwriters can download audit packs
+    require_role(authorization, "underwriter")
+
+    # 2. the application must be approved, so it has an audit record on the chain
+    snapshot = db.collection("applications").document(app_id).get()
+    if not snapshot.exists:
+        raise HTTPException(status_code=404, detail="Application not found")
+    application = snapshot.to_dict()
+    if "auditRecord" not in application:
+        raise HTTPException(status_code=409, detail="This application has no on-chain record yet")
+
+    # 3. check the saved record still matches the chain, the pack is still made if the chain is down
+    try:
+        verification = chain.verify(application["tokenId"], application["auditRecord"])
+    except Exception as error:
+        verification = {"error": f"Could not reach the blockchain: {error}"}
+
+    # 4. build the file and send it as a download
+    rows = audit_pack_rows(app_id, application, verification)
+    if format == "csv":
+        content, media_type = audit_pack_csv(rows), "text/csv"
+    else:
+        content, media_type = audit_pack_pdf(app_id, rows), "application/pdf"
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="audit-pack-{app_id}.{format}"'},
+    )
 
 
 # ---------- stress test (use case 24) ----------
