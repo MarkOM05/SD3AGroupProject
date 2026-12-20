@@ -40,6 +40,30 @@ function AffordabilityChecks({ reasons }) {
     );
 }
 
+function getAgentReasoning(agent) {
+	if (!agent) {
+        return "No reasoning available.";
+    }
+
+    if (agent.output && agent.output.reasoning) {
+        return agent.output.reasoning;
+    }
+
+    if (agent.reasoning) {
+        return agent.reasoning;
+    }
+
+    if (agent.output && agent.output.reasons) {
+        return agent.output.reasons;
+    }
+
+    if (agent.reasons) {
+        return agent.reasons;
+    }
+
+    return "No reasoning available.";
+}
+
 function AIAnalysis() {
     const [applications, setApplications] = useState([]);
     const [selectedApplicationId, setSelectedApplicationId] = useState("");
@@ -161,6 +185,10 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 	let valuationResult = null;
 	let marketResult = null;
 	let marketReasons = [];
+	let affordabilityStatus = "Not available";
+	let marketStatus = "Not available";
+	let valuationStatus = "Not available";
+	let strategistStatus = "Not available";
 
 	if (selectedApplication && selectedApplication.agentLogs) {
 		affordabilityResult = selectedApplication.agentLogs.affordability;
@@ -177,6 +205,22 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 			} else if (marketResult.output && marketResult.output.reasons) {
 				marketReasons = marketResult.output.reasons;
 			}
+		}
+		
+		if (affordabilityResult && affordabilityResult.output) {
+			affordabilityStatus = affordabilityResult.output.decision || "Not available";
+		}
+
+		if (marketResult && marketResult.output) {
+			marketStatus = marketResult.output.trend || "Not available";
+		}
+
+		if (valuationResult && valuationResult.output) {
+			valuationStatus = valuationResult.output.verdict || "Not available";
+		}
+
+		if (strategistResult && strategistResult.output) {
+			strategistStatus = strategistResult.output.decision || "Not available";
 		}
 	}
 
@@ -264,60 +308,16 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 								<article className="agent-row">
 									<div className="agent-content">
 										<h3>Affordability Agent</h3>
-										{affordabilityResult && affordabilityResult.output ? (
-											<div className="assessment-summary">
-												<div className="assessment-topline">
-													<h4>Affordability Assessment</h4>
-													<span className={
-														affordabilityResult.output.decision === "PASS"
-															? "check-pass"
-															: "check-fail"
-													}>
-														{affordabilityResult.output.decision}
-													</span>
-												</div>
-												<div className="assessment-metrics">
-													<div>
-														<span>Loan amount</span>
-														<strong>
-															{formatEuro(affordabilityResult.output.loan)}
-														</strong>
-													</div>
-													<div>
-														<span>Monthly repayment</span>
-														<strong>
-															{formatEuro(affordabilityResult.output.monthly_repayment)}
-														</strong>
-													</div>
-													<div>
-														<span>Stressed repayment</span>
-														<strong>
-															{formatEuro(affordabilityResult.output.stressed_repayment)}
-														</strong>
-													</div>
-													<div>
-														<span>Confidence</span>
-														<strong>
-															{(affordabilityResult.confidence * 100).toFixed(0)}%
-														</strong>
-													</div>
-												</div>
-
-												<h4>Assessment checks</h4>
-
-												<AffordabilityChecks
-													reasons={affordabilityResult.output.reasons}
-												/>
-											</div>
+										
+										{affordabilityStatus !== "Not available" ? (
+											<p>{affordabilityStatus}</p>
 										) : (
-											<p>No saved affordability assessment available.</p>
+											<p>No affordability assessment available.</p>
 										)}
 									</div>
 
 									<strong className="agent-pending">
-										{affordabilityResult && affordabilityResult.output
-											? affordabilityResult.output.decision
-											: "Not available"}
+										{affordabilityStatus !== "Not available" ? "Complete" : "Pending"}
 									</strong>
 								</article>
 
@@ -326,18 +326,16 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 									<div className="agent-content">
 										<h3>Market & Macro Agent</h3>
 
-										{marketReasons.length > 0 ? (
-											<ul>
-												{marketReasons.map((reason, index) => (
-													<li key={index}>{reason}</li>
-												))}
-											</ul>
+										{marketStatus !== "Not available" ? (
+											<p>{marketStatus}</p>
 										) : (
 											<p>No market assessment available.</p>
 										)}
 									</div>
 
-									<strong className="agent-complete">Complete</strong>
+									<strong className="agent-pending">
+										{marketStatus !== "Not available" ? "Complete" : "Pending"}
+									</strong>
 								</article>
 
                                 {/* Valuation Agent */}
@@ -345,22 +343,15 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 									<div className="agent-content">
 										<h3>Valuation Agent</h3>
 
-										<div className="valuation-summary">
-											<span>Estimated property value</span>
-											<strong>
-												{valuation > 0 ? formatEuro(valuation) : "Not available"}
-											</strong>
-										</div>
-
-										<p>
-											Asking price: {formatEuro(
-												Number(selectedApplication.property && selectedApplication.property.askingPrice) || 0
-											)}
-										</p>
+										{valuationStatus !== "Not available" ? (
+											<p>{valuationStatus}</p>
+										) : (
+											<p>No valuation assessment available.</p>
+										)}
 									</div>
 
 									<strong className="agent-pending">
-										{valuation > 0 ? "Complete" : "Not available"}
+										{valuationStatus !== "Not available" ? "Complete" : "Pending"}
 									</strong>
 								</article>
 
@@ -369,36 +360,43 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 									<div className="agent-content">
 										<h3>Underwriting Strategist</h3>
 
-										{strategistResult ? (
-											<>
-												<p>
-													<strong>Decision:</strong>{" "}
-													{strategistResult.output.decision}
-												</p>
-
-												<p>
-													<strong>Confidence:</strong>{" "}
-													{strategistResult.output.confidence}
-												</p>
-
-												<p>
-													<strong>Reasoning:</strong>{" "}
-													{strategistResult.output.reasoning}
-												</p>
-											</>
-										) : (<p>No underwriting assessment available.</p>)}
+										{strategistStatus !== "Not available" ? (
+											<p>{strategistStatus}</p>
+										) : (
+											<p>No underwriting decision available.</p>
+										)}
 									</div>
-									<strong className="agent-complete">Complete</strong>
+									
+									<strong className="agent-pending">
+										{strategistStatus !== "Not available" ? "Complete" : "Pending"}
+									</strong>
 								</article>
 
                             </section>
 
-                            <section className="agent-reasoning">
-                                <h3>Agent Reasoning</h3>
-                                {creditMemo !== "No credit memo available." ? (
-									<p>{creditMemo}</p>
-								) : (<p>No saved agent reasoning is available.</p>)}
-                            </section>
+							<section className="agent-reasoning">
+								<h3>Agent Reasoning</h3>
+
+								<div className="reasoning-agent">
+									<h4>Affordability Agent</h4>
+									<p>{getAgentReasoning(affordabilityResult)}</p>
+								</div>
+
+								<div className="reasoning-agent">
+									<h4>Market & Macro Agent</h4>
+									<p>{getAgentReasoning(marketResult)}</p>
+								</div>
+
+								<div className="reasoning-agent">
+									<h4>Valuation Agent</h4>
+									<p>{getAgentReasoning(valuationResult)}</p>
+								</div>
+
+								<div className="reasoning-agent">
+									<h4>Underwriting Strategist</h4>
+									<p>{getAgentReasoning(strategistResult)}</p>
+								</div>
+							</section>
                         </>
                     )}
                 </>
