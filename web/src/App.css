@@ -260,7 +260,6 @@
   margin: 0;
 }
 /* Applications search controls */
-
 .application-controls {
   background-color: #ffffff;
   padding: 20px;
@@ -308,7 +307,6 @@
 }
 
 /* Applications table */
-
 .applications-table {
   background-color: #ffffff;
   padding: 20px;
@@ -356,60 +354,267 @@
   background-color: #1d4ed8;
 }
 
-/* Application pop-up overlay */
+.applications-table tbody tr:hover {
+  background-color: #f5f7fa;
+}
 
+/* Application pop-up overlay */
 .application-popup {
   position: fixed;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
-  background-color: rgba(0, 0, 0, 0.5);
+  background-color: rgba(15, 23, 42, 0.65);
   display: flex;
   justify-content: center;
   align-items: center;
+  padding: 20px;
+  box-sizing: border-box;
   z-index: 1000;
 }
 
 /* Pop-up window */
-
 .popup-content {
-  background-color: #ffffff;
-  width: 450px;
-  max-width: 90%;
+  background-color: #f5f7fa;
+  width: 100%;
+  max-width: 1000px;
+  max-height: 90vh;
+  overflow-y: auto;
   padding: 30px;
   border-radius: 12px;
-  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 5px 25px rgba(0, 0, 0, 0.2);
+  box-sizing: border-box;
 }
 
-.popup-content h2 {
+/* Popup header */
+
+.popup-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 25px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #e5eaf0;
+}
+
+.popup-eyebrow {
+  color: #718096;
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  margin: 0 0 8px;
+}
+
+.popup-header h2 {
   color: #172b4d;
+  font-size: 24px;
+  margin: 0 0 6px;
+}
+
+.popup-reference {
+  color: #718096;
+  font-size: 13px;
+  margin: 0;
+}
+
+.popup-status {
+  background-color: #fff4d6;
+  color: #946200;
+  padding: 7px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+/* Two-column card layout */
+.popup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
   margin-bottom: 20px;
 }
 
-.popup-content p {
+/* Information cards */
+.popup-card {
+  background-color: #ffffff;
+  padding: 22px;
+  border: 1px solid #e5eaf0;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+}
+
+.popup-card h3 {
+  color: #172b4d;
+  font-size: 17px;
+  margin: 0 0 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e5eaf0;
+}
+
+/* Individual information fields */
+
+.popup-field {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+  padding: 11px 0;
+  border-bottom: 1px solid #f0f2f5;
+}
+
+.popup-field:last-child {
+  border-bottom: none;
+}
+
+.popup-field span {
+  color: #718096;
+  font-size: 13px;
+}
+
+.popup-field strong {
   color: #263445;
+  font-size: 13px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.pending-value {
+  color: #a0aec0 !important;
+  font-style: italic;
+}
+
+/* DTI breakdown */
+
+.dti-card {
   margin-bottom: 20px;
 }
 
-.popup-content button {
+.dti-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 35px;
+}
+
+/* Underwriter approval form */
+
+.approval-form {
+  background-color: #ffffff;
+  padding: 22px;
+  margin-bottom: 20px;
+  border: 1px solid #e5eaf0;
+  border-radius: 10px;
+}
+
+.approval-form h3 {
+  color: #172b4d;
+  font-size: 17px;
+  margin: 0 0 18px;
+}
+
+.approval-form label {
+  display: block;
+  color: #526174;
+  font-size: 14px;
+  font-weight: bold;
+  margin: 12px 0 7px;
+}
+
+.approval-form input,
+.approval-form textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px;
+  border: 1px solid #cbd5e0;
+  border-radius: 6px;
+  font-family: Arial, sans-serif;
+  font-size: 14px;
+}
+
+.approval-form textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.approval-form button {
+  margin-top: 15px;
+}
+
+.approval-form p {
+  color: #263445;
+  font-size: 14px;
+  margin: 12px 0 0;
+}
+
+/* Popup action buttons */
+
+.popup-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 5px;
+}
+
+.popup-footer button,
+.approval-form button {
   background-color: #2563eb;
   color: #ffffff;
   border: none;
-  padding: 10px 20px;
+  padding: 11px 20px;
   border-radius: 6px;
+  font-size: 14px;
   cursor: pointer;
 }
 
-.ai-analysis-page {
-  padding: 30px;
-  background-color: #f5f7fa;
-  min-height: 100vh;
-  color: #263445;
-  font-family: Arial, sans-serif;
+.popup-footer button:hover,
+.approval-form button:hover {
+  background-color: #1d4ed8;
 }
-/* AI Analysis Page */
 
+.popup-footer button:disabled,
+.approval-form button:disabled {
+  background-color: #a0aec0;
+  cursor: not-allowed;
+}
+
+/* Smaller screens */
+
+@media (max-width: 700px) {
+  .application-popup {
+    padding: 10px;
+  }
+
+  .popup-content {
+    padding: 18px;
+    max-height: 95vh;
+  }
+
+  .popup-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dti-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .popup-header {
+    align-items: flex-start;
+  }
+
+  .popup-footer {
+    flex-direction: column;
+  }
+
+  .popup-footer button {
+    width: 100%;
+  }
+}
+
+
+/* AI Analysis Page */
 .ai-analysis-page {
   padding: 30px;
   background-color: #f5f7fa;
@@ -433,29 +638,305 @@
   font-size: 15px;
 }
 
-/* Application selector */
-
+/* Applicant Selection */
 .analysis-selection {
-  margin-bottom: 25px;
+  margin-bottom: 20px;
 }
 
 .analysis-selection label {
   display: block;
   font-weight: bold;
-  margin-bottom: 10px;
-  text-align: left;
+  color: #263445;
+  margin-bottom: 8px;
+  font-size: 14px;
 }
 
 .analysis-selection select {
-	display: block;
-	width: 450px;
-	max-width: 100%;
-	padding: 12px;
-	border: 1px solid #cbd5e0;
-	border-radius: 6px;
-	background-color: #ffffff;
-	color: #263445;
-	font-size: 14px;
+  display: block;
+  width: 100%;
+  max-width: 450px;
+  padding: 12px;
+  border: 1px solid #cbd5e0;
+  border-radius: 6px;
+  background-color: #ffffff;
+  color: #263445;
+  font-size: 14px;
+}
+
+/* Final Decision Panel */
+.final-decision {
+  background-color: #ffffff;
+  border: 1px solid #aeb8c4;
+  margin-bottom: 15px;
+}
+
+.decision-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding: 15px;
+  background-color: #f0f2f5;
+}
+
+.decision-header h3 {
+  color: #172b4d;
+  font-size: 17px;
+  margin: 0 0 7px;
+}
+
+.decision-header p {
+  color: #718096;
+  font-size: 13px;
+  margin: 0;
+}
+
+.decision-header button {
+  background-color: #ffffff;
+  color: #263445;
+  border: 1px solid #aeb8c4;
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.decision-header button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.decision-result {
+  padding: 15px;
+}
+
+.decision-result h3 {
+  color: #172b4d;
+  font-size: 16px;
+  margin: 0 0 7px;
+}
+
+.decision-result p {
+  color: #718096;
+  font-size: 13px;
+  margin: 0;
+}
+
+/* Agent Results */
+
+.agent-results {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.agent-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  background-color: #ffffff;
+  border: 1px solid #aeb8c4;
+  padding: 14px 16px;
+}
+
+.agent-row h3 {
+  color: #172b4d;
+  font-size: 15px;
+  margin: 0 0 5px;
+}
+
+.agent-row p {
+  color: #718096;
+  font-size: 12px;
+  margin: 0;
+}
+
+.agent-pending {
+  color: #946200;
+  background-color: #fff4d6;
+  border-radius: 5px;
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Agent Reasoning */
+
+.agent-reasoning {
+  background-color: #ffffff;
+  border: 1px solid #aeb8c4;
+  padding: 18px;
+}
+
+.agent-reasoning h3 {
+  color: #172b4d;
+  font-size: 16px;
+  margin: 0 0 15px;
+}
+
+.agent-reasoning p {
+  color: #526174;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+
+/* AI assessment result formatting */
+.agent-content {
+    width: 100%;
+    min-width: 0;
+}
+
+.assessment-summary {
+    margin-top: 20px;
+    padding: 20px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+
+.assessment-topline {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.assessment-topline h4,
+.assessment-summary h4 {
+    margin: 0 0 12px;
+}
+
+.assessment-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.assessment-metrics div {
+    padding: 14px;
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+
+.assessment-metrics span,
+.valuation-summary span {
+    display: block;
+    color: #64748b;
+    font-size: 13px;
+    margin-bottom: 8px;
+}
+
+.assessment-metrics strong {
+    font-size: 18px;
+    color: #1e293b;
+}
+
+.assessment-checks {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 22px;
+}
+
+.assessment-check {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    padding: 14px;
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+
+.assessment-check p {
+    margin: 5px 0 0;
+    color: #64748b;
+    line-height: 1.5;
+}
+
+.check-pass,
+.check-fail,
+.check-pending {
+    display: inline-block;
+    flex-shrink: 0;
+    padding: 6px 11px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.check-pass {
+    color: #166534;
+    background: #dcfce7;
+}
+
+.check-fail {
+    color: #991b1b;
+    background: #fee2e2;
+}
+
+.check-pending {
+    color: #92400e;
+    background: #fef3c7;
+}
+
+.assessment-explanation,
+.assessment-assumptions {
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.assessment-explanation p {
+    white-space: pre-line;
+    line-height: 1.7;
+    color: #475569;
+}
+
+.assessment-assumptions ul {
+    padding-left: 20px;
+    color: #475569;
+    line-height: 1.8;
+}
+
+.valuation-summary {
+    margin-top: 15px;
+    padding: 20px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+.valuation-summary strong {
+    display: block;
+    font-size: 30px;
+    color: #166534;
+}
+
+.assessment-error {
+    color: #b91c1c;
+    padding: 10px;
+    background: #fef2f2;
+    border-radius: 8px;
+}
+
+@media (max-width: 700px) {
+    .assessment-metrics {
+        grid-template-columns: 1fr;
+    }
+
+    .assessment-topline {
+        align-items: flex-start;
+        flex-direction: column;
+    }
 }
 
 /* Borrower summary */
@@ -598,7 +1079,6 @@
 }
 
 /* Blockchain Records */
-
 .blockchain-records {
   background-color: #ffffff;
   padding: 24px;
@@ -640,7 +1120,6 @@
 }
 
 /* View Button */
-
 .blockchain-records button {
   background-color: #2563eb;
   color: #ffffff;
@@ -658,43 +1137,148 @@
 
 /* Selected Loan Popup */
 
+/* Blockchain loan popup */
+
 .loan-popup {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: rgba(0, 0, 0, 0.5);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 1000;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(15, 23, 42, 0.45);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+    padding: 20px;
 }
 
 .loan-popup-content {
-  background-color: #ffffff;
-  width: 450px;
-  max-width: 90%;
-  padding: 30px;
-  border-radius: 12px;
-  border: 1px solid #cbd5e0;
+    background: #ffffff;
+    width: 100%;
+    max-width: 800px;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 30px;
+    border: 1px solid #dfe6ef;
+    border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(15, 35, 65, 0.12);
+    color: #17365d;
 }
 
-.loan-popup-content h2 {
-  color: #172b4d;
-  font-size: 22px;
-  margin-bottom: 25px;
+.loan-popup-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 25px;
 }
 
-.loan-popup-content button {
-  background-color: #2563eb;
-  color: #ffffff;
-  border: none;
-  padding: 10px 20px;
-  border-radius: 6px;
-  cursor: pointer;
+.loan-popup-header h2 {
+    color: #17365d;
+    font-size: 24px;
+    margin: 0;
 }
 
-.loan-popup-content button:hover {
-  background-color: #1d4ed8;
+.loan-popup-header button {
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 7px;
+    padding: 10px 20px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.loan-popup-header button:hover {
+    background: #1d4ed8;
+}
+
+.loan-details-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+.loan-detail-card {
+    background: #ffffff;
+    border: 1px solid #dfe6ef;
+    border-radius: 10px;
+    padding: 20px;
+    min-width: 0;
+    box-shadow: 0 2px 6px rgba(15, 35, 65, 0.04);
+}
+
+.loan-detail-card h3 {
+    color: #17365d;
+    font-size: 18px;
+    margin-top: 0;
+    margin-bottom: 20px;
+}
+
+.loan-detail-card p {
+    color: #64748b;
+    font-size: 14px;
+    margin-bottom: 16px;
+    line-height: 1.5;
+}
+
+.loan-detail-card strong {
+    color: #17365d;
+    display: inline-block;
+    min-width: 115px;
+}
+
+.blockchain-hash {
+    background: #f3f6fa;
+    border: 1px solid #dfe6ef;
+    border-radius: 6px;
+    padding: 10px;
+    color: #17365d !important;
+    overflow-wrap: anywhere;
+    font-size: 12px !important;
+    line-height: 1.6;
+}
+
+.audit-hash-section {
+    margin-top: 22px;
+}
+
+.audit-hash-section button {
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 7px;
+    padding: 11px 18px;
+    font-size: 14px;
+    cursor: pointer;
+	margin-right: 12px;
+}
+
+.audit-hash-section button:hover {
+    background: #1d4ed8;
+}
+
+@media (max-width: 600px) {
+    .loan-popup-content {
+        padding: 20px;
+    }
+
+    .loan-details-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .loan-popup-header h2 {
+        font-size: 19px;
+    }
+}
+.copy-message {
+    color: #15803d;
+    font-size: 13px;
+    margin-top: 10px;
+    font-weight: 500;
+}
+
+.approval-form button {
+    margin-left: 12px;
 }
