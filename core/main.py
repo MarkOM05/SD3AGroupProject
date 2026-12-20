@@ -91,6 +91,7 @@ def create_application(form: ApplicationForm, background_tasks: BackgroundTasks,
 
     data = form.model_dump()
     app_ref = db.collection("applications").document()  # makes the id before saving
+    user_ref = db.collection("users").document(borrower_id)
     purpose = "fast_track_appraisal"
     pay_ref = db.collection("payments").document(payment_id(app_ref.id, purpose))
 
@@ -113,6 +114,10 @@ def create_application(form: ApplicationForm, background_tasks: BackgroundTasks,
         "status": "pending",
         "createdAt": SERVER_TIMESTAMP,
     })
+    batch.set(user_ref, {
+        "assignedBrokerId": broker_id,
+        "updatedAt": SERVER_TIMESTAMP,
+    }, merge=True)
     batch.commit()
 
     background_tasks.add_task(deliberate_application, app_ref.id, data)
