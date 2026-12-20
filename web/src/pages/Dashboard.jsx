@@ -135,6 +135,11 @@ function Dashboard() {
 	<section className="dashboard-grid">
 		<article className="dashboard-panel">
 			<h3>Loan Applications</h3>
+			{loadingApplications && <p>Loading applications...</p>}
+
+			{!loadingApplications && applications.length === 0 && (
+				<p>No applications found.</p>
+			)}
 			<p>
 				View your current mortgage applications, monitor their
 				progress and keep track of important application details.
