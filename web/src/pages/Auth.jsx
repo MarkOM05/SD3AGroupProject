@@ -1,184 +1,128 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-	createUserWithEmailAndPassword,
-	signInWithEmailAndPassword,
-	updateProfile,
-	signOut
-} from "firebase/auth";
+import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { auth, db } from "../firebase";
-import { doc, setDoc, getDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 
 function Auth() {
-	const [isSignUp, setIsSignUp] = useState(false);
-	const [name, setName] = useState("");
-	const [role, setRole] = useState("borrower");
-	const [email, setEmail] = useState("");
-	const [password, setPassword] = useState("");
-	const [error, setError] = useState("");
-	const [message, setMessage] = useState("");
-	const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-	const navigate = useNavigate();
+  const navigate = useNavigate();
 
-	async function handleSubmit(event) {
-		event.preventDefault();
-		setError("");
-		setMessage("");
-		setLoading(true);
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+    setLoading(true);
 
-		try {
-			if (isSignUp) {
-				const userCredential =
-				await createUserWithEmailAndPassword(auth, email, password);
+    try {
+      const userCredential = await signInWithEmailAndPassword(
+        auth,
+        email,
+        password,
+      );
+      const userDocument = await getDoc(
+        doc(db, "users", userCredential.user.uid),
+      );
 
-				await updateProfile(userCredential.user, {
-					displayName: name
-				});
+      // only brokers and underwriters can use the web portal
+      if (!userDocument.exists()) {
+        await signOut(auth);
+        setError("Your account could not be verified.");
+        return;
+      }
 
-				await setDoc(doc(db, "users", userCredential.user.uid), {
-					name: name,
-					email: email,
-					role: role,
-					createdAt: new Date()
-				});
-			} else {
-				const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      const userRole = userDocument.data().role;
+      if (userRole !== "broker" && userRole !== "underwriter") {
+        await signOut(auth);
+        setError("Your account does not have permission to log in.");
+        return;
+      }
 
-				const userDocument = await getDoc(doc(db, "users", userCredential.user.uid));
-				{/*console.log("User UID:", userCredential.user.uid);
-				console.log("Document exists:", userDocument.exists());*/}
-				
-				if (userDocument.exists()) {
-					const userRole = userDocument.data().role;
-					{/*console.log("User role:", userDocument.data().role);*/}
-					if (userRole !== "broker" && userRole !== "underwriter") {
-						await signOut(auth);
-						setError("Your account does not have permission to log in.");
-						return;
-					}
-				} else {
-					await signOut(auth);
-					setError("Your account could not be verified.");
-					return;
-				}
-			}
-			navigate("/dashboard");
-		} catch (error) {
-		  setError(error.message);
+      navigate("/dashboard");
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
-		} finally {
-		  setLoading(false);
-		}
-	  }
+  return (
+    <main className="dashboard">
+      <header className="dashboard-header">
+        <h2>Agentic Lender</h2>
+        <p>Portal for mortgage brokers and bank underwriters</p>
+      </header>
 
-	  let pageHeading = "Sign In";
-	  let submitButtonText = "Sign In";
-	  let accountMessage = "Don't have an account?";
-	  let switchButtonText = "Sign Up";
+      <section className="dashboard-grid">
+        {/* About the portal */}
+        <article className="dashboard-panel">
+          <p className="popup-eyebrow">WELCOME</p>
+          <h3>Manage your lending pipeline</h3>
+          <p>
+            Review applications, inspect the AI committee's reasoning and sign
+            off loans on-chain, all in one place.
+          </p>
 
-	  if (isSignUp) {
-		pageHeading = "Create an Account";
-		submitButtonText = "Sign Up";
-		accountMessage = "Already have an account?";
-		switchButtonText = "Sign In";
-	  }
+          <div className="popup-field">
+            <span>Origination pipeline</span>
+            <strong>Brokers & Underwriters</strong>
+          </div>
+          <div className="popup-field">
+            <span>AI deliberation console</span>
+            <strong>Brokers & Underwriters</strong>
+          </div>
+          <div className="popup-field">
+            <span>Stress-testing simulator</span>
+            <strong>Underwriters</strong>
+          </div>
+          <div className="popup-field">
+            <span>On-chain approval & audit packs</span>
+            <strong>Underwriters</strong>
+          </div>
+        </article>
 
-	  let submitButtonContent = submitButtonText;
+        {/* Sign in form */}
+        <form className="approval-form" onSubmit={handleSubmit}>
+          <p className="popup-eyebrow">WELCOME BACK</p>
+          <h3>Sign In</h3>
 
-	  if (loading) {
-		submitButtonContent = "Please wait...";
-	  }
+          <label htmlFor="email">Email Address</label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
 
-	  return (
-		<main>
-		  <h1>Agentic Lender</h1>
+          <label htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            minLength={6}
+            required
+          />
 
-		  <h2>{pageHeading}</h2>
+          {error && (
+            <p className="assessment-error" role="alert">
+              {error}
+            </p>
+          )}
 
-		  <form onSubmit={handleSubmit}>
-			{isSignUp && (
-			  <>
-				<div>
-				  <label htmlFor="name">Full Name</label>
-				  <input
-					id="name"
-					type="text"
-					value={name}
-					onChange={(event) => setName(event.target.value)}
-					required
-				  />
-				</div>
+          <button type="submit" disabled={loading}>
+            {loading ? "Please wait..." : "Sign In"}
+          </button>
 
-				<div>
-				  <label htmlFor="role">Select Your Role</label>
-				  <select
-					id="role"
-					value={role}
-					onChange={(event) => setRole(event.target.value)}
-					required
-				  >
-					<option value="broker">Broker</option>
-					<option value="underwriter">Underwriter</option>
-				  </select>
-				</div>
-			  </>
-			)}
-
-			<div>
-			  <label htmlFor="email">Email Address</label>
-			  <input
-				id="email"
-				type="email"
-				value={email}
-				onChange={(event) => setEmail(event.target.value)}
-				required
-			  />
-			</div>
-
-			<div>
-			  <label htmlFor="password">Password</label>
-			  <input
-				id="password"
-				type="password"
-				value={password}
-				onChange={(event) => setPassword(event.target.value)}
-				minLength={6}
-				required
-			  />
-			</div>
-
-			{error && <p role="alert">{error}</p>}
-			{message && <p>{message}</p>}
-
-			<button type="submit" disabled={loading}>
-			  {submitButtonContent}
-			</button>
-		  </form>
-
-		  <p>
-			{accountMessage}
-
-			{" "}
-
-			<button
-			  type="button"
-			  onClick={() => {
-				if (isSignUp) {
-				  setIsSignUp(false);
-				} else {
-				  setIsSignUp(true);
-				}
-
-				setError("");
-				setMessage("");
-			  }}
-			>
-			  {switchButtonText}
-			</button>
-		  </p>
-		</main>
-	  );
+          <p>Accounts are set up by your administrator.</p>
+        </form>
+      </section>
+    </main>
+  );
 }
 
 export default Auth;
