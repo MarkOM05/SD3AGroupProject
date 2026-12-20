@@ -184,7 +184,6 @@ function Messages() {
     // Load messages when a conversation is selected.
     useEffect(() => {
         if (!selectedConversation || !selectedConversation.id) {
-            setMessages([]);
             return;
         }
 
@@ -221,20 +220,21 @@ function Messages() {
 
     // Select an applicant, whether or not a conversation exists.
     function openApplicant(applicant) {
-        setErrorMessage("");
-        setNewMessage("");
+		setErrorMessage("");
+		setNewMessage("");
+		setMessages([]);
 
-        if (applicant.conversation) {
-            setSelectedConversation(applicant.conversation);
-        } else {
-            setSelectedConversation({
-                id: null,
-                applicationID: applicant.applicationID,
-                borrowerId: applicant.borrowerId,
-                applicantName: applicant.applicantName
-            });
-        }
-    }
+		if (applicant.conversation) {
+			setSelectedConversation(applicant.conversation);
+		} else {
+			setSelectedConversation({
+				id: null,
+				applicationID: applicant.applicationID,
+				borrowerId: applicant.borrowerId,
+				applicantName: applicant.applicantName
+			});
+		}
+	}
 
     // Send a message or create a new conversation first.
     async function sendMessage() {
