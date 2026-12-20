@@ -56,6 +56,8 @@ def write_memo(affordability, valuation, decision, market, verbose=False):
                     f"If the valuation result is None the application had no property details so it wasnt valued. "
                     f"The loan amount is in the affordability result use that exact figure. "
                     f"If the market result is None the ecb rates couldnt be reached. "
+                    f"The ECB deposit rate and the average Irish mortgage rate are different numbers, "
+                    f"never say they are the same or that one matches the other. "
                     f"Then explain in plain English why using the figures, and list any risks the underwriter should know.",
         expected_output="A short credit memo starting with the decision and confidence, then the "
                         "reasons and risks.",

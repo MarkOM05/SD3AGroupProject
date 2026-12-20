@@ -31,6 +31,8 @@ def run_market_agent(market):
                         f"interest rate outlook and Irish mortgage rates. "
                         f"Then write 3 or 4 plain English sentences for a mortgage underwriter: the current "
                         f"rates, which way they are heading and what that means for borrowers. "
+                        f"The ECB deposit rate and the average Irish mortgage rate are different numbers, "
+                        f"never say they are the same or that one matches the other. "
                         f"Only use the official figures above for numbers.",
             expected_output="3 or 4 sentences about current rates and where they are heading.",
             agent=agent,
