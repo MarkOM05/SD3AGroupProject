@@ -93,6 +93,11 @@ jobs:
           }
           EOF
       - name: Unit tests
+        if: hashFiles('mobile/Bank/gradlew') != ''
+        working-directory: mobile/Bank
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest
 
   compose:
     runs-on: ubuntu-latest
