@@ -117,6 +117,69 @@ function MacroStressTesting() {
 					<p className="error-message">{errorMessage}</p>
 				)}
             </section>
+            {results && (
+                <section className="stress-test-results">
+                    <h3>Stress Test Results</h3>
+
+                    <div className="stress-summary">
+                        <article>
+                            <h4>Active Applications</h4>
+                            <p>{results.activeApplications}</p>
+                        </article>
+
+                        <article>
+                            <h4>Applications Tested</h4>
+                            <p>{results.testedApplications}</p>
+                        </article>
+
+                        <article>
+                            <h4>Applications Failing</h4>
+                            <p>{results.failing.length}</p>
+                        </article>
+
+                        <article>
+                            <h4>Applications Excluded</h4>
+                            <p>{results.excluded.length}</p>
+                        </article>
+                    </div>
+
+                    <h3>Portfolio Before Stress</h3>
+                    <pre>{JSON.stringify(results.before, null, 2)}</pre>
+
+                    <h3>Portfolio After Stress</h3>
+                    <pre>{JSON.stringify(results.after, null, 2)}</pre>
+
+                    <h3>Applications Failing After Stress</h3>
+
+                    {results.failing.length > 0 ? (
+                        <ul>
+                            {results.failing.map((application) => (
+                                <li key={application.applicationId}>
+                                    Application: {application.applicationId}
+                                    {" — "}
+                                    Result: {application.result}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p>No applications failed under this scenario.</p>
+                    )}
+
+                    <h3>Excluded Applications</h3>
+
+                    {results.excluded.length > 0 ? (
+                        <ul>
+                            {results.excluded.map((applicationId) => (
+                                <li key={applicationId}>
+                                    {applicationId}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p>No applications were excluded.</p>
+                    )}
+                </section>
+            )}
         </main>
     );
 }

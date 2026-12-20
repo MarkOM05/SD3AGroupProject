@@ -3,43 +3,6 @@ import { auth, db } from "../firebase";
 import {collection, getDocs, query, where, doc, getDoc} from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 
-// Format amounts as euros
-function formatEuro(value) {
-    return new Intl.NumberFormat("en-IE", {
-        style: "currency",
-        currency: "EUR",
-        maximumFractionDigits: 0
-    }).format(value);
-}
-
-// Display individual affordability checks
-function AffordabilityChecks({ reasons }) {
-    if (!reasons || reasons.length === 0) {
-        return <p>No individual assessment checks were returned.</p>;
-    }
-
-    return (
-        <div className="assessment-checks">
-            {reasons.map((reason, index) => {
-                let passed = reason.startsWith("PASS:");
-                let failed = reason.startsWith("FAIL:");
-                return (
-                    <div className="assessment-check" key={index}>
-                        <div>
-                            <strong>{passed ? "Passed" : failed ? "Failed" : "Information"}</strong>
-                            <p>{reason.replace("PASS:", "").replace("FAIL:", "").trim()}</p>
-                        </div>
-
-                        <span className={passed ? "check-pass" : failed ? "check-fail" : "check-pending"}>
-                            {passed ? "PASS" : failed ? "FAIL" : "INFO"}
-                        </span>
-                    </div>
-                );
-            })}
-        </div>
-    );
-}
-
 function getAgentReasoning(agent) {
 	if (!agent) {
         return "No reasoning available.";
@@ -177,14 +140,10 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 	// Get saved AI results from the selected application
 	let aiDecision = "Not available";
 	let creditMemo = "No credit memo available.";
-	let valuation = 0;
-	let ltv = "Not available";
-	let ltvBand = "Not available";
 	let affordabilityResult = null;
 	let strategistResult = null;
 	let valuationResult = null;
 	let marketResult = null;
-	let marketReasons = [];
 	let affordabilityStatus = "Not available";
 	let marketStatus = "Not available";
 	let valuationStatus = "Not available";
@@ -198,14 +157,6 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 		strategistResult = selectedApplication.agentLogs.strategist;
 		valuationResult = selectedApplication.agentLogs.valuation;
 		marketResult = selectedApplication.agentLogs.market;
-
-		if (marketResult) {
-			if (marketResult.reasons) {
-				marketReasons = marketResult.reasons;
-			} else if (marketResult.output && marketResult.output.reasons) {
-				marketReasons = marketResult.output.reasons;
-			}
-		}
 		
 		if (affordabilityResult && affordabilityResult.output) {
 			affordabilityStatus = affordabilityResult.output.decision || "Not available";
@@ -227,9 +178,6 @@ console.log("Loaded application IDs:", applicationList.map((application) => appl
 	if (selectedApplication) {
 		aiDecision = selectedApplication.agentDecision || "Not available";
 		creditMemo = selectedApplication.creditMemo || "No credit memo available.";
-		valuation = Number(selectedApplication.mlValuation) || 0;
-		ltv = selectedApplication.ltv;
-		ltvBand = selectedApplication.ltvBand || "Not available";
 	}
 
     return (

@@ -25,7 +25,6 @@ function Applications() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [userRole, setUserRole] = useState("");
-  const [aprPercent, setAprPercent] = useState("");
   const [creditMemo, setCreditMemo] = useState("");
   const [approving, setApproving] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -233,7 +232,7 @@ function Applications() {
       return (a.applicantName || "").localeCompare(b.applicantName || "");
     });
 
-    setFilteredApplications(applications);
+    setFilteredApplications(sortedApplications);
   }
 
   useEffect(() => {
@@ -337,19 +336,6 @@ function Applications() {
     });
     return unsubscribe;
   }, []);
-  let aiCreditMemo = "AI credit memo not available.";
-
-  if (selectedApplication) {
-    let strategist = selectedApplication.strategist;
-
-    if (strategist) {
-      if (strategist.output && strategist.output.reasoning) {
-        aiCreditMemo = strategist.output.reasoning;
-      } else if (strategist.reasoning) {
-        aiCreditMemo = strategist.reasoning;
-      }
-    }
-  }
 
   // Values used in the application details popup
   let selectedProperty = {};
@@ -361,11 +347,11 @@ function Applications() {
   let monthlyGrossIncome = 0;
   let outstandingDebts = 0;
   let mortgageRepayment = 0;
-  let totalMonthlyRepayments = 0;
+  let totalMonthlyRepayments;
   let mlValuation = 0;
   let valuationDifference = 0;
   let valuationStatus = "Pending";
-  let estimatedMonthlyDebtRepayment = 0;
+  let estimatedMonthlyDebtRepayment;
   let dtiRatio = "Not available";
   let annualInterestRate = 3.43;
 
@@ -382,7 +368,6 @@ function Applications() {
         mortgageRepayment =
           Number(selectedApplication.affordability.output.monthly_repayment) ||
           0;
-        totalMonthlyRepayments = mortgageRepayment;
       }
     }
 
