@@ -1,6 +1,5 @@
 package com.example.bank
 
-import android.content.Context
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -39,6 +38,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.gson.annotations.SerializedName
 import com.stripe.android.PaymentConfiguration
 import com.stripe.android.paymentsheet.PaymentSheet
 import com.stripe.android.paymentsheet.PaymentSheetResult
@@ -123,13 +123,18 @@ data class StressTestCreate(val rateShockBps: Int)
 
 data class ParseListingRequest(val url: String)
 
-data class ParsedListing(
-    val county: String? = null,
-    val sizeSqm: Int? = null,
-    val bedrooms: Int? = null,
-    val type: String? = null,
-    val berRating: String? = null,
-    val askingPrice: Int? = null
+data class ParsedListingValues(
+    @SerializedName("asking_price") val askingPrice: Int? = null,
+    @SerializedName("floor_area_m2") val sizeSqm: Int? = null,
+    @SerializedName("bedrooms") val bedrooms: Int? = null,
+    @SerializedName("county") val county: String? = null,
+    @SerializedName("property_type") val type: String? = null,
+    @SerializedName("ber") val berRating: String? = null
+)
+
+data class ParsedListingResponse(
+    val values: ParsedListingValues? = null,
+    val missing: List<String>? = null
 )
 
 data class ChatMessage(
@@ -190,7 +195,7 @@ interface BankApi {
     suspend fun parseListing(
         @Header("Authorization") auth: String,
         @Body body: ParseListingRequest
-    ): Response<ParsedListing>
+    ): Response<ParsedListingResponse>
 }
 
 // =============================================================================
@@ -603,7 +608,7 @@ private fun isSupportedListingUrl(raw: String): Boolean {
 }
 
 @Composable
-fun ListingImportSection(onParsed: (ParsedListing) -> Unit) {
+fun ListingImportSection(onParsed: (ParsedListingValues) -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
 
     var showImport by remember { mutableStateOf(true) }
@@ -658,15 +663,17 @@ fun ListingImportSection(onParsed: (ParsedListing) -> Unit) {
                         )
 
                         if (res.isSuccessful && res.body() != null) {
-                            val parsed = res.body()!!
-                            val nothingRead = parsed.county == null && parsed.sizeSqm == null &&
-                                    parsed.bedrooms == null && parsed.type == null &&
-                                    parsed.berRating == null && parsed.askingPrice == null
+                            val values = res.body()!!.values
+                            val nothingRead = values == null || (
+                                    values.county == null && values.sizeSqm == null &&
+                                            values.bedrooms == null && values.type == null &&
+                                            values.berRating == null && values.askingPrice == null
+                                    )
 
                             if (nothingRead) {
                                 error = "Nothing could be read from that listing — fill in the fields below"
                             } else {
-                                onParsed(parsed)
+                                onParsed(values!!)
                                 showImport = false
                                 link = ""
                             }
@@ -812,7 +819,21 @@ fun Affordability(navController: NavController, title: String) {
             p.county?.let { c -> COUNTIES.find { it.equals(c, true) }?.let { county = it } }
             p.sizeSqm?.let { sizeSqm = it.toString() }
             p.bedrooms?.let { bedrooms = it.toString() }
-            p.type?.let { t -> PROPERTY_TYPES.find { it.equals(t, true) }?.let { propertyType = it } }
+            p.type?.let { raw ->
+                val t = raw.trim().lowercase()
+                val mapped = when {
+                    t == "any property" || t == "site" -> null
+                    t == "house" -> "Detached"
+                    t.contains("semi") -> "Semi-D"
+                    t.contains("detached") -> "Detached"
+                    t.contains("terrace") || t.contains("townhouse") -> "Terraced"
+                    t.contains("apartment") || t.contains("studio") || t.contains("flat") -> "Apartment"
+                    t.contains("bungalow") -> "Bungalow"
+                    t.contains("duplex") -> "Duplex"
+                    else -> PROPERTY_TYPES.find { it.equals(raw, true) }
+                }
+                mapped?.let { propertyType = it }
+            }
             p.berRating?.let { b -> BER_VALUES.find { it.equals(b, true) }?.let { ber = it } }
             p.askingPrice?.let { propertyValue = it.toString() }
         }
@@ -1039,7 +1060,21 @@ fun FairPriceCheckerScreen(navController: NavController) {
             p.county?.let { c -> COUNTIES.find { it.equals(c, true) }?.let { county = it } }
             p.sizeSqm?.let { sizeSqm = it.toString() }
             p.bedrooms?.let { bedrooms = it.toString() }
-            p.type?.let { t -> PROPERTY_TYPES.find { it.equals(t, true) }?.let { propertyType = it } }
+            p.type?.let { raw ->
+                val t = raw.trim().lowercase()
+                val mapped = when {
+                    t == "any property" || t == "site" -> null
+                    t == "house" -> "Detached"
+                    t.contains("semi") -> "Semi-D"
+                    t.contains("detached") -> "Detached"
+                    t.contains("terrace") || t.contains("townhouse") -> "Terraced"
+                    t.contains("apartment") || t.contains("studio") || t.contains("flat") -> "Apartment"
+                    t.contains("bungalow") -> "Bungalow"
+                    t.contains("duplex") -> "Duplex"
+                    else -> PROPERTY_TYPES.find { it.equals(raw, true) }
+                }
+                mapped?.let { propertyType = it }
+            }
             p.berRating?.let { b -> BER_VALUES.find { it.equals(b, true) }?.let { ber = it } }
             p.askingPrice?.let { askingPrice = it.toString() }
         }
