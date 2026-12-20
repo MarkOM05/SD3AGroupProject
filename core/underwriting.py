@@ -75,3 +75,30 @@ def save_log(memo):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(memo, f, indent=2)
     return path
+
+
+# apr settings these are the banks pricing rules so agree the numbers with the team
+APR_MARGINS = [(60, 0.0), (80, 0.2), (90, 0.4)]  # up to this ltv % add this much to the rate
+HIGH_LTV_MARGIN = 0.6                             # anything over 90% ltv
+GREEN_DISCOUNT = 0.25                             # 25 basis points off for energy efficient homes
+GREEN_BERS = ["A1", "A2", "A3", "B1", "B2", "B3"]
+
+
+# works out the rate offered to this borrower
+# the market rate plus a margin for how risky the loan is minus a discount for green homes
+def work_out_apr(base_rate, ltv, ber=None):
+    margin = HIGH_LTV_MARGIN
+    for limit, extra in APR_MARGINS:
+        if ltv <= limit:
+            margin = extra
+            break
+
+    apr = base_rate + margin
+    reasons = [f"market rate {base_rate}%",
+               f"plus {margin}% because the loan is {ltv:.0f}% of the property value"]
+
+    if ber in GREEN_BERS:
+        apr -= GREEN_DISCOUNT
+        reasons.append(f"minus {GREEN_DISCOUNT}% green discount for a {ber} ber")
+
+    return {"aprPercent": round(apr, 2), "reasons": reasons}
