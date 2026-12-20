@@ -262,7 +262,8 @@ data class LoanStatusView(
     val dti: Double,
     val approvalLikelihood: String,
     val status: String,
-    val declineReason: String? = null,
+    val creditMemo: String? = null,
+    val underwriterReasoning: String? = null,
     val transactionRef: String? = null
 )
 
@@ -1385,7 +1386,8 @@ fun LoanStatusScreen(navController: NavController) {
                     approvalLikelihood = doc.getString("approvalLikelihood")
                         ?: if (declined) "Low" else "Pending",
                     status = if (declined) "Declined" else doc.getString("status") ?: "Applied",
-                    declineReason = doc.getString("declineReason") ?: doc.getString("creditMemo"),
+                    creditMemo = doc.getString("creditMemo"),
+                    underwriterReasoning = doc.getString("underwriterReasoning"),
                     transactionRef = doc.getString("transactionRef")
                 )
             }
@@ -1455,10 +1457,9 @@ fun LoanStatusScreen(navController: NavController) {
                     }
                 }
 
-                if (!l.declineReason.isNullOrBlank()) {
+                if (!l.underwriterReasoning.isNullOrBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    val isDecline = l.status == "Declined"
-                    val cleaned = l.declineReason!!
+                    val cleaned = l.underwriterReasoning!!
                         .replace("**", "")
                         .replace("###", "")
                         .replace("---", "")
@@ -1475,7 +1476,52 @@ fun LoanStatusScreen(navController: NavController) {
                     ) {
                         Column(Modifier.padding(16.dp)) {
                             Text(
-                                text = if (isDecline) "Decline Reason" else "Underwriter Reasoning",
+                                text = "Underwriter Reasoning",
+                                fontWeight = FontWeight.Bold,
+                                color = primary
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = if (expanded) cleaned else nonEmpty.take(3).joinToString("\n"),
+                                color = text,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            )
+                            if (hasMore) {
+                                Spacer(Modifier.height(8.dp))
+                                TextButton(onClick = { expanded = !expanded }) {
+                                    Text(
+                                        text = if (expanded) "Show less" else "Read full reasoning",
+                                        color = primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!l.creditMemo.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    val isDecline = l.status == "Declined"
+                    val cleaned = l.creditMemo!!
+                        .replace("**", "")
+                        .replace("###", "")
+                        .replace("---", "")
+                        .replace("\r\n", "\n")
+                        .trim()
+                    val nonEmpty = cleaned.lines().filter { it.isNotBlank() }
+                    val hasMore = nonEmpty.size > 3
+                    var expanded by remember { mutableStateOf(false) }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = card),
+                        elevation = CardDefaults.cardElevation(2.dp)
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                text = if (isDecline) "Decline Reason" else "Credit Memo",
                                 fontWeight = FontWeight.Bold,
                                 color = if (isDecline) Color.Red else primary
                             )
@@ -1920,7 +1966,7 @@ private fun SupportTab(uid: String?) {
                         "createdAt" to System.currentTimeMillis()
                     )).await()
 
-                    lastTicketRef = ref.id.take(8).uppercase()
+                  lastTicketRef = ref.id.take(8).uppercase()
                     lastReply = replyRes.reply
                     subject = ""; description = ""
                     Toast.makeText(context, "Ticket submitted", Toast.LENGTH_SHORT).show()
