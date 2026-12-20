@@ -54,7 +54,7 @@ function Header() {
 			{userRole === "underwriter" && (
 				<li>
 					<NavLink to="/macro-stress-testing">
-						Macro Stress Testing
+						Stress Testing
 					</NavLink>
 				</li>
 			)}
