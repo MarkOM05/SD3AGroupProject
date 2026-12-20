@@ -7,6 +7,20 @@ on:
 
 # Each job skips itself if its folder isn't set up yet.
 jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # the tests dont need the full requirements or any keys so this stays fast
+      - name: Run core tests
+        working-directory: core
+        run: |
+          pip install pytest
+          pytest test_apr.py test_listing_agent.py -v
+
   ai-engine:
     runs-on: ubuntu-latest
     steps:
