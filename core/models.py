@@ -130,8 +130,6 @@ class SupportTicket(BaseModel):
 class ApprovalIn(BaseModel):
     # The underwriter's decision. Everything else (borrower, property,
     # deposit, term) is loaded from Firestorethe underwriter comes from the login token.
-
-    aprPercent: float = Field(ge=0, le=100)
     underwriterReasoning: str = Field(min_length=1)
 
 class CheckoutRequest(BaseModel):
