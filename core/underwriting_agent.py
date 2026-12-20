@@ -12,7 +12,7 @@ from council import council_logs, run_council
 from firestore_save import save_to_firestore
 from market import get_market
 from market_agent import run_market_agent
-from underwriting import make_credit_memo, make_decision, save_log
+from underwriting import make_credit_memo, make_decision, save_log, work_out_apr
 from valuation import check_valuation
 
 
@@ -105,6 +105,13 @@ def run_committee(app_id, application, verbose=False):
         decision["confidence"] = "MEDIUM"
         decision["reasons"].append(f"the council voted {council['decision']} which disagrees with the rules")
 
+    # the rate offered to this borrower uses the valuation ltv if there is one otherwise the asking price
+    ltv = valuation["ltv"] if valuation else affordability["loan"] / application["propertyValue"] * 100
+    ber = (application.get("property") or {}).get("berRating")
+    apr = work_out_apr(interest_rate, ltv, ber)
+    decision["reasons"].append(f"apr offered {apr['aprPercent']}% (" + ", ".join(apr["reasons"]) + ")")
+    print("apr offered:", apr["aprPercent"], flush=True)
+
     # 4 gemini writes the memo
     # if gemini is down we still save the decision just without the written summary
     try:
@@ -115,6 +122,7 @@ def run_committee(app_id, application, verbose=False):
     # 5 save the results to firestore so the web portal can show them
     memo = make_credit_memo(app_id, affordability, valuation, decision, summary, market)
     memo["council"] = council
+    memo["aprPercent"] = apr["aprPercent"]
     path = save_log(memo)
     print("saved to firestore at", save_to_firestore(app_id, memo, council_logs(council)), flush=True)
 
@@ -126,6 +134,8 @@ def run_committee(app_id, application, verbose=False):
 # this only runs when you press run yourself not when the api imports the file
 # a test application shaped like what the api sends the results get saved onto the test id
 if __name__ == "__main__":
-    test_application = dict(income=100000, debts=1000, deposit=110000, propertyValue=1000000,
-                            termYears=30, isFirstTime=True, adults=1, children=0)
-    run_committee("Yor8jXFsTgscYZ5QM8K5", test_application, verbose=True)
+    test_application = dict(income=120000, debts=250, deposit=40000, propertyValue=100000,
+                            termYears=30, isFirstTime=True, adults=1, children=0,
+                            property=dict(county="Cork", sizeSqm=100, bedrooms=2, type="Semi-D",
+                                          berRating="A1", askingPrice=100000))
+    run_committee("jcucPEIBWTRap7OYS88V", test_application, verbose=True)

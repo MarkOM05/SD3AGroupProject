@@ -46,6 +46,7 @@ def application_fields(memo):
         "ltvBand": ltv_band(ltv) if ltv is not None else None,
         "decision": DECISION_NAMES[memo["decision"]],
         "creditMemo": memo["summary"],
+        "aprPercent": memo.get("aprPercent"),  # the rate offered marks approve puts it on the loan note
         "status": "AI Deliberated",
     }
 
@@ -64,7 +65,7 @@ def agent_logs(memo, council_logs):
         },
         "valuation": {
             "agentName": "Valuation",
-            "modelUsed": "ml:random-forest",
+            "modelUsed": "ml:gradient-boosting",
             "reasoning": "\n".join(valuation["reasons"]) if valuation
                          else "the application has no property details so the property couldnt be valued",
             "output": valuation or {},
