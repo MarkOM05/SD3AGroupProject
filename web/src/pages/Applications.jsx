@@ -763,14 +763,6 @@ function Applications() {
                   {declining ? "Declining..." : "Decline"}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleDecline}
-                  disabled={declining || approving}
-                >
-                  {declining ? "Declining..." : "Decline"}
-                </button>
-
                 {selectedApplication.status === "Underwriter Approved" && (
                   <div className="audit-pack-buttons">
                     <h4>Audit Pack</h4>
