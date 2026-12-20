@@ -116,11 +116,19 @@ function Blockchain() {
 				);
 			}
 
-			setVerificationMessage(
-				typeof result === "string"
-					? result
-					: JSON.stringify(result)
-			);
+			if (typeof result === "string") {
+				setVerificationMessage(result);
+			} else if (result.match === true) {
+				setVerificationMessage(
+					"Verification successful! The audit record matches the blockchain."
+				);
+			} else if (result.match === false) {
+				setVerificationMessage(
+					"Verification failed! The audit record does not match the blockchain."
+				);
+			} else {
+				setVerificationMessage("Unable to determine verification result.");
+			}
 
 		} catch (error) {
 			console.error("Verification error:", error);
